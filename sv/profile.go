@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Profile is an engineered multicast SVCB. Layout preserves FCDA order and
+// Profile is an engineered SV stream. Layout preserves FCDA order and
 // original SCL basic types; Frame settings never come from point rows.
 type Profile struct {
 	Reference, SVID, DataSet                      string
@@ -57,6 +57,30 @@ func (p Profile) Clone() Profile {
 // modulus from the profile. Explicit CounterModulus overrides the derived value;
 // synchronization policy remains local.
 func (p Profile) SubscriptionConfig(options SubscriptionOptions) (SubscriptionConfig, error) {
+	config, err := p.pduSubscriptionConfig(options)
+	if err != nil {
+		return SubscriptionConfig{}, err
+	}
+	config.Destination, config.Source, config.APPID = p.Destination, options.Source, p.APPID
+	config.RequireUntagged = p.VLAN == nil
+	if p.VLAN != nil {
+		id := p.VLAN.ID
+		config.VLANID = &id
+	}
+	return config, nil
+}
+
+// PDUSubscriptionConfig derives the SV identity, payload length and counter
+// policy for NewPDUSubscriber. The transport supplies source and APPID filters;
+// options.Source must be nil.
+func (p Profile) PDUSubscriptionConfig(options SubscriptionOptions) (SubscriptionConfig, error) {
+	if options.Source != nil {
+		return SubscriptionConfig{}, fmt.Errorf("sv: PDU subscription does not accept a MAC source")
+	}
+	return p.pduSubscriptionConfig(options)
+}
+
+func (p Profile) pduSubscriptionConfig(options SubscriptionOptions) (SubscriptionConfig, error) {
 	if err := p.Layout.Validate(); err != nil {
 		return SubscriptionConfig{}, err
 	}
@@ -83,13 +107,13 @@ func (p Profile) SubscriptionConfig(options SubscriptionOptions) (SubscriptionCo
 	if modulus < 2 || modulus > 65536 {
 		return SubscriptionConfig{}, fmt.Errorf("sv: sample counter modulus outside 2..65536; configure explicitly")
 	}
-	config := SubscriptionConfig{Destination: p.Destination, Source: options.Source, APPID: p.APPID, SVID: p.SVID, ConfRev: p.ConfRev, DataLength: p.Layout.Size, CounterModulus: modulus, Timeout: options.Timeout, AllowUnsynchronized: options.SyncPolicy == AnySynchronization, RequireGlobalSync: options.SyncPolicy == GlobalSynchronized, RequireUntagged: p.VLAN == nil, AllowRestartAfterTimeout: true}
+	config := SubscriptionConfig{
+		SVID: p.SVID, ConfRev: p.ConfRev, DataLength: p.Layout.Size, CounterModulus: modulus,
+		Timeout: options.Timeout, AllowUnsynchronized: options.SyncPolicy == AnySynchronization,
+		RequireGlobalSync: options.SyncPolicy == GlobalSynchronized, AllowRestartAfterTimeout: true,
+	}
 	if p.WithDataSet {
 		config.DataSet = p.DataSet
-	}
-	if p.VLAN != nil {
-		id := p.VLAN.ID
-		config.VLANID = &id
 	}
 	return config, nil
 }
@@ -97,17 +121,32 @@ func (p Profile) SubscriptionConfig(options SubscriptionOptions) (SubscriptionCo
 // NewFrame constructs independent ASDU buffers. The caller supplies actual
 // samples, counters and synchronization; they are not inferred from wall time.
 func (p Profile) NewFrame(source [6]byte) (Frame, error) {
-	if err := p.Layout.Validate(); err != nil {
+	pdu, err := p.NewPDU()
+	if err != nil {
 		return Frame{}, err
 	}
-	if p.ASDUCount < 1 || p.ASDUCount > MaxASDUs || p.ConfRev == 0 || p.SampleRate == 0 || p.SampleMode > 2 {
-		return Frame{}, fmt.Errorf("sv: invalid engineered stream")
-	}
-	f := Frame{Destination: p.Destination, Source: source, APPID: p.APPID}
+	f := Frame{Destination: p.Destination, Source: source, APPID: p.APPID, PDU: pdu}
 	if p.VLAN != nil {
 		vlan := *p.VLAN
 		f.VLAN = &vlan
 	}
+	if _, err := EncodeFrame(f); err != nil {
+		return Frame{}, err
+	}
+	return f, nil
+}
+
+// NewPDU allocates the engineered ASDUs without Ethernet metadata. It can
+// supply an application transport such as R-SV. Populate samples, counters
+// and synchronization metadata from the acquisition source.
+func (p Profile) NewPDU() (PDU, error) {
+	if err := p.Layout.Validate(); err != nil {
+		return PDU{}, err
+	}
+	if p.ASDUCount < 1 || p.ASDUCount > MaxASDUs || p.ConfRev == 0 || p.SampleRate == 0 || p.SampleMode > 2 {
+		return PDU{}, fmt.Errorf("sv: invalid engineered stream")
+	}
+	pdu := PDU{ASDUs: make([]ASDU, 0, p.ASDUCount)}
 	for i := 0; i < p.ASDUCount; i++ {
 		a := ASDU{SVID: p.SVID, ConfRev: p.ConfRev, Data: make([]byte, p.Layout.Size)}
 		if p.WithDataSet {
@@ -127,21 +166,27 @@ func (p Profile) NewFrame(source [6]byte) (Frame, error) {
 		if p.WithIdentity {
 			a.GMIdentity = &[8]byte{}
 		}
-		f.PDU.ASDUs = append(f.PDU.ASDUs, a)
+		pdu.ASDUs = append(pdu.ASDUs, a)
 	}
-	if _, err := EncodeFrame(f); err != nil {
-		return Frame{}, err
+	if _, err := EncodePDU(pdu); err != nil {
+		return PDU{}, err
 	}
-	return f, nil
+	return pdu, nil
 }
 
 // ValidateFrame runs before Subscriber.Process: a bad later ASDU must not
 // advance a counter, partly replace samples, or refresh the receive deadline.
 func (p Profile) ValidateFrame(frame Frame) error {
-	if len(frame.PDU.ASDUs) != p.ASDUCount {
+	return p.ValidatePDU(frame.PDU)
+}
+
+// ValidatePDU checks every ASDU against the engineered stream, including the
+// ASDU count and optional fields. Use it before processing a received APDU.
+func (p Profile) ValidatePDU(pdu PDU) error {
+	if len(pdu.ASDUs) != p.ASDUCount {
 		return fmt.Errorf("%w: noASDU differs from SCL", ErrConfiguration)
 	}
-	for _, a := range frame.PDU.ASDUs {
+	for _, a := range pdu.ASDUs {
 		if a.SVID != p.SVID || a.ConfRev != p.ConfRev || len(a.Data) != p.Layout.Size ||
 			(p.WithDataSet && a.DataSet != p.DataSet) || (!p.WithDataSet && a.DataSet != "") ||
 			(p.WithTime != (a.RefreshTime != nil)) || (p.WithRate != (a.SampleRate != nil)) || (p.WithIdentity != (a.GMIdentity != nil)) ||

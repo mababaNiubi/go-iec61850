@@ -83,6 +83,7 @@ type SubscriberStats struct{ Accepted, Rejected, Filtered, Stale, Expired uint64
 // subscription; initial revision pinning applies when Config.ConfRev is zero.
 type Subscriber struct {
 	cfg             SubscriptionConfig
+	pduOnly         bool
 	mu              sync.Mutex
 	last            Frame
 	hasState, valid bool
@@ -115,8 +116,25 @@ func multicastDestination(mac [6]byte) bool {
 // untagged frames; ConfRev zero pins the first accepted revision instead of ignoring later
 // changes.
 func NewSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
-	if !subscriptionReference(cfg.GoCBRef, false) || !subscriptionReference(cfg.DataSet, false) || !subscriptionReference(cfg.GoID, true) || !multicastDestination(cfg.Destination) {
+	if !multicastDestination(cfg.Destination) {
 		return nil, fmt.Errorf("goose: invalid subscription filter")
+	}
+	return newSubscriber(cfg, false)
+}
+
+// NewPDUSubscriber validates GOOSE PDUs after an application transport has
+// authenticated and routed them. Ethernet filters must be zero. Use ProcessPDU
+// or RunPDUs. Events retain the PDU and leave Ethernet metadata empty.
+func NewPDUSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
+	if cfg.Destination != ([6]byte{}) || cfg.Source != nil || cfg.APPID != 0 || cfg.VLANID != nil || cfg.RequireUntagged {
+		return nil, fmt.Errorf("goose: Ethernet filters are unavailable for a PDU subscription")
+	}
+	return newSubscriber(cfg, true)
+}
+
+func newSubscriber(cfg SubscriptionConfig, pduOnly bool) (*Subscriber, error) {
+	if !subscriptionReference(cfg.GoCBRef, false) || !subscriptionReference(cfg.DataSet, false) || !subscriptionReference(cfg.GoID, true) {
+		return nil, fmt.Errorf("goose: invalid subscription reference")
 	}
 	if cfg.VLANID != nil {
 		v := *cfg.VLANID
@@ -146,11 +164,14 @@ func NewSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Subscriber{cfg: cfg, events: make(chan Event, cfg.EventBuffer)}, nil
+	return &Subscriber{cfg: cfg, pduOnly: pduOnly, events: make(chan Event, cfg.EventBuffer)}, nil
 }
 func newer(a, b uint32) bool { return a != b && uint32(a-b) < 1<<31 }
 func (s *Subscriber) matches(f Frame) bool {
-	return f.Destination == s.cfg.Destination && (s.cfg.Source == nil || f.Source == *s.cfg.Source) && f.APPID == s.cfg.APPID && f.PDU.GoCBRef == s.cfg.GoCBRef && f.PDU.DataSet == s.cfg.DataSet && (s.cfg.GoID == "" || f.PDU.GoID == s.cfg.GoID) && (!s.cfg.RequireUntagged || f.VLAN == nil) && (s.cfg.VLANID == nil || (f.VLAN != nil && f.VLAN.ID == *s.cfg.VLANID))
+	pduMatch := f.PDU.GoCBRef == s.cfg.GoCBRef && f.PDU.DataSet == s.cfg.DataSet && (s.cfg.GoID == "" || f.PDU.GoID == s.cfg.GoID)
+	return pduMatch && (s.pduOnly ||
+		f.Destination == s.cfg.Destination && (s.cfg.Source == nil || f.Source == *s.cfg.Source) && f.APPID == s.cfg.APPID &&
+			(!s.cfg.RequireUntagged || f.VLAN == nil) && (s.cfg.VLANID == nil || (f.VLAN != nil && f.VLAN.ID == *s.cfg.VLANID)))
 }
 func (s *Subscriber) rejectLocked(err error) (Event, error) {
 	s.stats.Rejected++
@@ -173,20 +194,42 @@ func (s *Subscriber) expireLocked(now time.Time) (Event, bool) {
 // Events returned here are not also queued on Events(); Run owns that queue.
 // Rejected frames do not consume a pending CheckTimeout notification.
 func (s *Subscriber) Process(f Frame) (Event, error) {
+	if s.pduOnly {
+		return Event{}, ErrConfiguration
+	}
+	return s.process(f)
+}
+
+// ProcessPDU applies the GOOSE state machine to a PDU accepted by its
+// transport. It is available on subscriptions created by NewPDUSubscriber.
+func (s *Subscriber) ProcessPDU(pdu PDU) (Event, error) {
+	if !s.pduOnly {
+		return Event{}, ErrConfiguration
+	}
+	return s.process(Frame{PDU: pdu})
+}
+
+func (s *Subscriber) process(f Frame) (Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.matches(f) {
 		s.stats.Filtered++
 		return Event{}, ErrMismatch
 	}
-	if f.Source == ([6]byte{}) || f.Source[0]&1 != 0 {
-		return s.rejectLocked(ErrMalformed)
-	}
-	if _, err := EncodeFrame(f); err != nil {
-		return s.rejectLocked(err)
-	}
-	if f.Reserved1 != 0 || f.Reserved2 != 0 {
-		return s.rejectLocked(ErrConfiguration)
+	if s.pduOnly {
+		if _, err := EncodePDU(f.PDU); err != nil {
+			return s.rejectLocked(err)
+		}
+	} else {
+		if f.Source == ([6]byte{}) || f.Source[0]&1 != 0 {
+			return s.rejectLocked(ErrMalformed)
+		}
+		if _, err := EncodeFrame(f); err != nil {
+			return s.rejectLocked(err)
+		}
+		if f.Reserved1 != 0 || f.Reserved2 != 0 {
+			return s.rejectLocked(ErrConfiguration)
+		}
 	}
 	if (!s.cfg.AllowSimulation && f.PDU.Simulation) || (!s.cfg.AllowNeedsCommission && f.PDU.NeedsCommission) {
 		return s.rejectLocked(ErrConfiguration)
@@ -286,6 +329,32 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	if link == nil {
 		return fmt.Errorf("goose: nil frame link")
 	}
+	if s.pduOnly {
+		return ErrConfiguration
+	}
+	return s.run(ctx, func(ctx context.Context) ([]byte, *PDU, error) {
+		frame, err := link.ReadFrame(ctx)
+		return frame, nil, err
+	})
+}
+
+// RunPDUs delivers accepted state, retransmission and expiry events from an
+// application transport. The reader must honor cancellation. It should skip
+// rejected transport messages and return terminal errors.
+func (s *Subscriber) RunPDUs(ctx context.Context, read func(context.Context) (PDU, error)) error {
+	if !s.pduOnly || read == nil {
+		return ErrConfiguration
+	}
+	return s.run(ctx, func(ctx context.Context) ([]byte, *PDU, error) {
+		pdu, err := read(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, &pdu, nil
+	})
+}
+
+func (s *Subscriber) run(ctx context.Context, read func(context.Context) ([]byte, *PDU, error)) error {
 	if !s.running.CompareAndSwap(false, true) {
 		return ErrRunning
 	}
@@ -293,6 +362,7 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	readCtx, cancel := context.WithCancel(ctx)
 	type readResult struct {
 		frame []byte
+		pdu   *PDU
 		err   error
 	}
 	packets := make(chan readResult, 1)
@@ -300,16 +370,16 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	go func() {
 		defer close(readerDone)
 		for {
-			b, err := link.ReadFrame(readCtx)
-			if len(b) > 0 {
+			b, pdu, err := read(readCtx)
+			if len(b) > 0 || pdu != nil {
 				select {
-				case packets <- readResult{frame: b}:
+				case packets <- readResult{frame: b, pdu: pdu}:
 				case <-readCtx.Done():
 					return
 				}
-			}
-			if err == nil && len(b) > 0 {
-				continue
+				if err == nil {
+					continue
+				}
 			}
 			if err == nil {
 				err = fmt.Errorf("goose: frame reader returned an empty frame")
@@ -359,7 +429,13 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 				}
 				return received.err
 			}
-			f, err := DecodeFrame(received.frame)
+			var f Frame
+			var err error
+			if received.pdu != nil {
+				f.PDU = *received.pdu
+			} else {
+				f, err = DecodeFrame(received.frame)
+			}
 			if err != nil {
 				s.mu.Lock()
 				if errors.Is(err, ErrNotGOOSE) {
@@ -376,7 +452,7 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 					return err
 				}
 			}
-			e, err := s.Process(f)
+			e, err := s.process(f)
 			if err == nil {
 				if err = s.emitEvent(ctx, e); err != nil {
 					return err

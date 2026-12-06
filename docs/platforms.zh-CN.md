@@ -2,7 +2,7 @@
 
 [English](platforms.md) | 简体中文
 
-协议核心为纯Go。MMS使用TCP；GOOSE/SV使用Ethernet，127.0.0.1不能代替二层测试。
+协议核心为纯 Go。MMS 使用 TCP，二层 GOOSE/SV 使用 Ethernet，R-GOOSE/R-SV 使用 UDP。[可路由流指引](api/rsession.zh-CN.md)说明套接字和接口配置。下表描述原始以太网适配器。
 
 | 平台 | 接入 | 要求 |
 |---|---|---|
@@ -12,7 +12,7 @@
 
 Ethernet.Open不自动选择网卡。Windows接受Npcap名称、完整描述或列表索引；Linux接受接口名。Loopback的链路类型不适用于GOOSE/SV，程序会拒绝。用各订阅示例的 `-list` 查看接口。
 
-## Windows组播投递
+## Windows 二层组播投递
 
 非混杂捕获不等于已经加入目标组播地址表。部分接口在该模式下不会投递IEC61850组播；本项目的跨虚拟机测试中曾实际遇到。可在专用接口上显式使用 `-promiscuous`，库中对应 `ethernet.Config{Promiscuous: true}`。协议和VLAN过滤仍然生效。
 

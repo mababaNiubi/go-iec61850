@@ -26,7 +26,7 @@ bash scripts/build.sh
 GOOS=linux GOARCH=amd64 bash scripts/build.sh
 ```
 
-Test scripts save JSON output under `_local/reports/unit/`. `-Examples` / `--examples` also runs the nine application examples, which can be run individually. Build scripts use `CGO_ENABLED=0` and `-trimpath` and place the `iedlab` application under `_local/bin/<os>-<arch>/`, with `.exe` on Windows. Cross-compilation establishes build compatibility; running on the target OS is a separate check.
+Test scripts save JSON output under `_local/reports/unit/`. `-Examples` / `--examples` also runs the application examples, which can be run individually. Build scripts use `CGO_ENABLED=0` and `-trimpath` and place the `iedlab` application under `_local/bin/<os>-<arch>/`, with `.exe` on Windows. Cross-compilation establishes build compatibility; running on the target OS is a separate check.
 
 When fixing a protocol defect, add a focused regression that reproduces it. Cover the relevant error type, preservation of valid state, deadlines/cancellation, and resource cleanup. For example, fuzz BER parsing with:
 
@@ -63,6 +63,37 @@ bash scripts/test.sh --build-reference --race
 ```
 
 The module uses `replace github.com/mababaNiubi/go-iec61850 => ../..` to exercise the working library. C builds require gcc/ar. Reference version v1.6.2.1 is pinned; source verification failures stop the scripts. Live-interface scripts require an explicit interface, with optional peer interfaces for GOOSE/SV.
+
+## R-GOOSE and R-SV interoperability
+
+The local R-session fixture uses the upstream libiec61850 v1.6.2.1 publisher
+and subscriber APIs over UDP. Build the standard MMS fixture archive first
+with the local reference script above. Put the pinned Mbed TLS v2.28.10 source
+in `_local/interop/reference/mbedtls-2.28.10` for the C HMAC implementation.
+[Mbed TLS release](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-2.28.10)
+
+```powershell
+cd _local/interop
+python tests/rsession/cref/build.py
+$env:RSESSION_REQUIRE_CREF = '1'
+go test -v ./tests/rsession/interop -count=1 -timeout=45s
+```
+
+```sh
+cd _local/interop
+python3 tests/rsession/cref/build.py
+RSESSION_REQUIRE_CREF=1 go test -v ./tests/rsession/interop -count=1 -timeout=45s
+```
+
+The suite checks both directions for each service and sends a wrong-key
+packet before a valid packet to the C receiver. It runs on loopback unicast.
+To check IPv4 multicast of both services on an isolated interface, set
+`RSESSION_MULTICAST_IF` to its name and `RSESSION_MULTICAST_IP` to its IPv4
+address, then run the command below from the repository root.
+
+```sh
+go test -v ./rsession -run '^TestIPv4MulticastOnInterface$' -count=1
+```
 
 ## Git contents
 

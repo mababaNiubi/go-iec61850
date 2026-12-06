@@ -20,6 +20,8 @@
 
 GOOSE/SV的Frame保存完整Ethernet字段，PDU/ASDU保存协议内容。Encode/Decode只处理线上表示；Publisher/Subscriber管理发送和接收状态。FrameIO接口把状态机和网卡分开；Clock/Timer可注入，用于确定性测试或应用调度。
 
+`rsession` 将相同的 GOOSE/SV APDU 绑定到 UDP。会话层在交给共享协议状态机之前检查认证和防重放窗口，套接字、对端路由和密钥由应用管理。[可路由流 API](api/rsession.zh-CN.md)
+
 `data.Value`作为不可变值使用；`TypeSpec`声明类型限制。Frame、PDU、ASDU含可变切片或指针，使用Clone取得防御性副本。SV的SampleData是应用显式管理的可变字节缓冲区，通过偏移访问；传入Publisher.UpdateData时会复制。
 
 应用创建的FrameIO、网卡连接和Listener需要按各API约定关闭。MMS请求使用context；示例在退出时取消并等待后台任务。GOOSE/SV事件队列有界，溢出显式报错，不静默丢弃。

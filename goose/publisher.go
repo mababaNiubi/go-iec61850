@@ -35,10 +35,22 @@ type PublisherConfig struct {
 	Clock     Clock
 }
 
+// PDUPublisherConfig supplies a GOOSE PDU to an application transport.
+// Timing, member constraints and counter behavior are the same as PublisherConfig.
+type PDUPublisherConfig struct {
+	PDU       PDU
+	Types     []data.TypeSpec
+	MinTime   time.Duration
+	MaxTime   time.Duration
+	TALFactor uint32
+	Clock     Clock
+}
+
 // Publisher owns stNum/sqNum and retransmission state. Update changes the
 // dataset atomically; Run publishes immediately, then backs off to MaxTime.
 type Publisher struct {
-	link    FrameIO
+	write   func(context.Context, []byte) error
+	encode  func(Frame) ([]byte, error)
 	cfg     PublisherConfig
 	mu      sync.Mutex
 	frame   Frame
@@ -155,6 +167,21 @@ func NewPublisher(link FrameIO, cfg PublisherConfig) (*Publisher, error) {
 	if cfg.Frame.Reserved1 != 0 || cfg.Frame.Reserved2 != 0 {
 		return nil, fmt.Errorf("goose: security/reserved extensions are not supported")
 	}
+	return newPublisher(link.WriteFrame, EncodeFrame, cfg)
+}
+
+// NewPDUPublisher uses the normal GOOSE scheduler with a transport that
+// accepts a BER APDU. It emits no Ethernet header. Keep write cancellable.
+func NewPDUPublisher(write func(context.Context, []byte) error, cfg PDUPublisherConfig) (*Publisher, error) {
+	if write == nil {
+		return nil, fmt.Errorf("goose: nil PDU writer")
+	}
+	return newPublisher(write, func(f Frame) ([]byte, error) { return EncodePDU(f.PDU) },
+		PublisherConfig{Frame: Frame{PDU: cfg.PDU}, Types: cfg.Types, MinTime: cfg.MinTime,
+			MaxTime: cfg.MaxTime, TALFactor: cfg.TALFactor, Clock: cfg.Clock})
+}
+
+func newPublisher(write func(context.Context, []byte) error, encode func(Frame) ([]byte, error), cfg PublisherConfig) (*Publisher, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = systemClock{}
 	}
@@ -186,11 +213,11 @@ func NewPublisher(link FrameIO, cfg PublisherConfig) (*Publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = EncodeFrame(f); err != nil {
+	if _, err = encode(f); err != nil {
 		return nil, err
 	}
 	cfg.Frame = f.Clone()
-	return &Publisher{link: link, cfg: cfg, frame: f, wake: make(chan struct{}, 1)}, nil
+	return &Publisher{write: write, encode: encode, cfg: cfg, frame: f, wake: make(chan struct{}, 1)}, nil
 }
 
 // Update preserves the dataset layout and confRev. To change its configuration,
@@ -221,7 +248,7 @@ func (p *Publisher) Update(values []data.Value) (bool, error) {
 	candidate.PDU.StateNumber = nextCounter(candidate.PDU.StateNumber)
 	candidate.PDU.SequenceNumber = 0
 	candidate.PDU.Timestamp = t
-	if _, err = EncodeFrame(candidate); err != nil {
+	if _, err = p.encode(candidate); err != nil {
 		return false, err
 	}
 	p.frame = candidate
@@ -245,11 +272,11 @@ func (p *Publisher) emit(ctx context.Context, interval time.Duration, lastState 
 		interval = p.cfg.MinTime
 	}
 	p.frame.PDU.TimeAllowedToLive = uint32((interval+time.Millisecond-1)/time.Millisecond) * p.cfg.TALFactor
-	b, err := EncodeFrame(p.frame)
+	b, err := p.encode(p.frame)
 	if err != nil {
 		return lastState, interval, err
 	}
-	if err = p.link.WriteFrame(ctx, b); err != nil {
+	if err = p.write(ctx, b); err != nil {
 		return lastState, interval, err
 	}
 	state := p.frame.PDU.StateNumber

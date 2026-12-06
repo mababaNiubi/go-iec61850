@@ -20,6 +20,11 @@ The library is split by protocol. Applications can import and use MMS or a frame
 
 GOOSE/SV `Frame` types hold Ethernet fields; PDU/ASDU types hold protocol content. Encoding and decoding handle wire representation. Publishers and subscribers manage transmission and reception state. `FrameIO` separates those state machines from the network interface. Injectable clocks and timers support deterministic tests and application scheduling.
 
+`rsession` binds the same GOOSE/SV APDUs to UDP sockets. It authenticates the
+session and tracks replay windows before handing APDUs to the shared state
+machines. The application owns socket lifetimes, peer routes and keys.
+[Routable streams API](api/rsession.md)
+
 `data.Value` is immutable and `TypeSpec` declares constraints. Frames, PDUs, and ASDUs contain mutable slices or pointers; use `Clone` for defensive copies. SV `SampleData` is an explicitly mutable byte buffer accessed by offsets. `Publisher.UpdateData` copies the supplied payload.
 
 Applications close their own links, Ethernet connections, and listeners according to each API's ownership rules. MMS requests take contexts. Examples cancel and wait for background work before returning. GOOSE/SV event queues are bounded and report overflow explicitly.

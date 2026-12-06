@@ -7,7 +7,7 @@ New to the SDK? Follow the [API quick start](quickstart.md) for a complete progr
 Install with Go 1.24 or later:
 
 ```sh
-go get github.com/mababaNiubi/go-iec61850@v1.5.0
+go get github.com/mababaNiubi/go-iec61850@v1.6.0
 ```
 
 Import packages below `github.com/mababaNiubi/go-iec61850/`. Applications use public packages directly; IEDLab is an optional CLI/browser application built on the same APIs.
@@ -22,6 +22,7 @@ Import packages below `github.com/mababaNiubi/go-iec61850/`. Applications use pu
 | `simulator` | Own a device runtime or a multi-IED software station; bind your acquisition/control logic |
 | `data` | Immutable typed values, declarations, component selection and validation |
 | `goose`, `sv` | Layer 2 publication, subscription, typed layouts and shared receivers |
+| `rsession` | Authenticated R-GOOSE and R-SV over UDP/IP, available in the source tree |
 | `ethernet` | Physical NIC frame transport on supported platforms |
 
 ## Choose a workflow
@@ -46,6 +47,7 @@ Import packages below `github.com/mababaNiubi/go-iec61850/`. Applications use pu
 | Publish and subscribe to state changes | [GOOSE API](goose.md) | [publish-subscribe](../../examples/goose/publish-subscribe/main.go) |
 | Publish, receive, or decode sampled values | [SV API](sv.md) | [publish-subscribe](../../examples/sv/publish-subscribe/main.go) |
 | Define the SV payload byte layout | [SV: custom layout](sv.md#define-a-custom-sample-layout) | [data-layout](../../examples/sv/data-layout/main.go) |
+| Send and receive R-GOOSE/R-SV with HMAC | [Routable streams](rsession.md) | [UDP example](../../examples/routable/main.go) |
 
 
 ## Online discovery and current reads

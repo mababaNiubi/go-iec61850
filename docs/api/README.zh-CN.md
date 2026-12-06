@@ -1,6 +1,6 @@
 # API 使用手册
 
-[工程场景](engineering.zh-CN.md) 包含一次设备选点、建模上送、BRCB 续传、定值操作和完整软件站点。安装：`go get github.com/mababaNiubi/go-iec61850@v1.5.0`，要求 Go 1.24+。
+[工程场景](engineering.zh-CN.md) 包含一次设备选点、建模上送、BRCB 续传、定值操作和完整软件站点。安装：`go get github.com/mababaNiubi/go-iec61850@v1.6.0`，要求 Go 1.24+。
 
 [English](README.md) | 简体中文
 
@@ -25,8 +25,9 @@
 | 发布和订阅开关量状态 | [GOOSE API](goose.zh-CN.md) | [publish-subscribe](../../examples/goose/publish-subscribe/main.go) |
 | 发布、订阅或解析采样值 | [SV API](sv.zh-CN.md) | [publish-subscribe](../../examples/sv/publish-subscribe/main.go) |
 | 定义 SV 数据的字节布局 | [SV：采样布局](sv.zh-CN.md#自己定义采样值布局) | [data-layout](../../examples/sv/data-layout/main.go) |
+| 发布和订阅带 HMAC 的 R-GOOSE/R-SV | [可路由流](rsession.zh-CN.md) | [UDP 示例](../../examples/routable/main.go) |
 
-导入路径：`github.com/mababaNiubi/go-iec61850/mms`、`data`、`goose`、`sv`、`ethernet`、`scl`、`ied`、`simulator`。MMS与GOOSE/SV使用不同传输：MMS连TCP地址，GOOSE/SV需要Ethernet接口或实现FrameIO。
+各包的导入路径以 `github.com/mababaNiubi/go-iec61850/` 开头。MMS 使用 TCP，二层 GOOSE/SV 使用 Ethernet 或自定义 `FrameIO`，R-GOOSE/R-SV 使用 UDP/IP。
 
 [示例运行方法](../../examples/README.zh-CN.md) · [现成命令行工具](../../cmd/README.zh-CN.md)
 
@@ -40,6 +41,7 @@
 | `simulator` | 单设备或整站运行与自定义采集/执行回调 |
 | `data` | 不可变类型值、声明与校验 |
 | `goose`、`sv` | 二层发布订阅、布局和共享接收器 |
+| `rsession` | 当前源码中的 R-GOOSE/R-SV UDP/IP 会话与认证 |
 | `ethernet` | 支持平台的物理网卡帧传输 |
 
 ## 在线发现与现值

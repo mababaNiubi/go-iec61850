@@ -26,7 +26,7 @@ bash scripts/build.sh
 GOOS=linux GOARCH=amd64 bash scripts/build.sh
 ```
 
-测试脚本保存JSON结果到 `_local/reports/unit/`。`--examples`/`-Examples`运行九个应用示例，也可按示例路径独立运行。构建脚本以CGO_ENABLED=0和-trimpath输出 `_local/bin/<系统>-<架构>/iedlab` 应用程序，Windows加.exe。交叉编译只证明编译成功，不能替代目标系统运行。
+测试脚本保存 JSON 结果到 `_local/reports/unit/`。`--examples` 或 `-Examples` 同时运行应用示例，也可按示例路径独立运行。构建脚本以 CGO_ENABLED=0 和 -trimpath 输出 `_local/bin/<系统>-<架构>/iedlab` 应用程序，Windows 加 .exe。目标系统运行需独立验证。
 
 修复协议问题时，先增加能复现错误的回归测试，验证错误类型、旧有效状态、超时/取消和资源回收，再修复实现。模糊测试例如：
 
@@ -63,6 +63,29 @@ bash scripts/test.sh --build-reference --race
 ```
 
 该模块通过 `replace github.com/mababaNiubi/go-iec61850 => ../..` 使用正在开发的生产库。C构建要求gcc/ar；参考版本固定v1.6.2.1，源码校验不通过则停止。真实网卡脚本必须显式指定接口；GOOSE与SV分别支持本地接口和可选peer接口。
+
+## R-GOOSE 与 R-SV 互通测试
+
+本地程序调用 libiec61850 v1.6.2.1 的公开发布订阅接口。先通过上面的本地对照脚本构建 MMS 对照库，再将 Mbed TLS v2.28.10 源码放入 `_local/interop/reference/mbedtls-2.28.10` 供 C 对端计算 HMAC。[Mbed TLS 发布页](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-2.28.10)
+
+```powershell
+cd _local/interop
+python tests/rsession/cref/build.py
+$env:RSESSION_REQUIRE_CREF = '1'
+go test -v ./tests/rsession/interop -count=1 -timeout=45s
+```
+
+```sh
+cd _local/interop
+python3 tests/rsession/cref/build.py
+RSESSION_REQUIRE_CREF=1 go test -v ./tests/rsession/interop -count=1 -timeout=45s
+```
+
+用例经回环 UDP 单播检查两种协议的双向收发，并校验 C 对端拒绝错误密钥。要在隔离网卡上检查两种协议的 IPv4 组播，将 `RSESSION_MULTICAST_IF`、`RSESSION_MULTICAST_IP` 设置为网卡名和 IPv4 地址，再从仓库根目录运行下列命令。
+
+```sh
+go test -v ./rsession -run '^TestIPv4MulticastOnInterface$' -count=1
+```
 
 ## Git收录范围
 

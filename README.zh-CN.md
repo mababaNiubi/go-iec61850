@@ -1,12 +1,12 @@
 # go-iec61850
 
-原生 Go 实现的 IEC 61850 MMS、二层 GOOSE 和采样值协议库，提供 SCL 模型接入与 IEDLab 浏览器工作台。
+原生 Go 实现的 IEC 61850 MMS、GOOSE 和采样值协议库，提供 SCL 模型接入与 IEDLab 浏览器工作台。
 
 [English](README.md) | 简体中文
 
 [快速开始](docs/api/quickstart.zh-CN.md) · [API 手册](docs/api/README.zh-CN.md) · [Go 参考](https://pkg.go.dev/github.com/mababaNiubi/go-iec61850) · [版本下载](https://github.com/mababaNiubi/go-iec61850/releases) · [更新记录](CHANGELOG.md)
 
-SDK 用于监控程序和设备驱动接入、模型驱动的 IED 模拟，以及工程化以太网流的发布订阅。IEDLab 使用相同的公开接口，提供 CLI 和嵌入式浏览器界面。
+SDK 用于监控程序和设备驱动接入、模型驱动的 IED 模拟，以及以太网和 UDP 工程数据流的发布订阅。IEDLab 使用相同的公开接口，提供 CLI 和嵌入式浏览器界面。
 
 ## 项目概览
 
@@ -29,33 +29,34 @@ SCL 工程声明将逻辑设备、测点、数据集和网络流映射为经过�
 
 | 领域 | 已提供能力 |
 |---|---|
-| MMS | 原生客户端/服务端、目录查询、类型读写、批量与交替访问、命名变量表 |
+| MMS | 原生客户端/服务端、目录查询、类型读写、批量与交替访问、命名变量表、只读文件访问、TLS 和 ACSE 口令认证 |
 | IED 客户端 | 在线发现、即时与定时控制、URCB/BRCB 订阅/续传/预留、带代际校验的数据集绑定、GoCB/SVCB 在线管理、定值组 |
 | SCL | 支持范围内的 SCD/ICD/CID 模型、测点目录、数据集、一次设备、子网/ServerAt 和 ExtRef 解析 |
 | GOOSE | 二层发布订阅、类型布局、重发与 TAL 超时 |
 | SV | 二层发布订阅、多 ASDU、SCL 布局与边界检查 |
+| 可路由流 | 当前源码支持 R-GOOSE 和 R-SV，提供 UDP/IP 版本 2 会话、HMAC 认证和防重放 |
 | 模拟 | 单设备和多 IED 软件站点，可替换采集、计算与执行器回调 |
 | IEDLab | SCL 导入、模型浏览、模拟、在线报告/控制/定值和工程比较 |
 
-运行库无第三方 Go 模块依赖，不需要 cgo。支持的模型和限制见 [SCL 指引](docs/api/scl.zh-CN.md)与[平台说明](docs/platforms.zh-CN.md)。完整 ACSI/SCL、R-GOOSE/R-SV、PTP、IEC 62351-4 应用层安全和 ACSE 证书认证不在当前范围内；TLS 传输保护、ACSE 口令认证、GoCB/SVCB 使能控制和只读 MMS 文件读取已提供。发布版本不代表取得 IEC 一致性认证。
+支持的模型、配置和限制见 [SCL 指引](docs/api/scl.zh-CN.md)、[可路由流指引](docs/api/rsession.zh-CN.md)和[平台说明](docs/platforms.zh-CN.md)。完整 ACSI/SCL、PTP、IEC 62351-4 应用层安全和 ACSE 证书认证不在当前范围内。发布版本不代表取得 IEC 一致性认证。
 
 ## 环境要求
 
 - SDK 和源码构建需要 **Go 1.24 或更高版本**。
 - MMS 使用 TCP，回环示例不需要配置网卡。
-- 物理 GOOSE/SV 需要 Linux 原始套接字权限，或 Windows amd64 与 Npcap。内存链路示例无需这些条件。见[平台支持](docs/platforms.zh-CN.md)。
+- 二层 GOOSE/SV 需要 Linux 原始套接字权限，或 Windows amd64 与 Npcap。R-GOOSE/R-SV 使用 UDP 套接字。见[平台支持](docs/platforms.zh-CN.md)。
 
 ## 安装
 
 在已有 Go 模块中添加 SDK：
 
 ```sh
-go get github.com/mababaNiubi/go-iec61850@v1.5.0
+go get github.com/mababaNiubi/go-iec61850@v1.6.0
 ```
 
 按需导入 `github.com/mababaNiubi/go-iec61850/mms`、`ied` 等公开包，参见[包选择](docs/api/README.zh-CN.md#包选择)。
 
-无需 Go 环境时，可从 [v1.5.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.5.0) 下载 Windows amd64 或 Linux amd64 的 IEDLab 包，并用 `SHA256SUMS.txt` 校验。压缩包包含启动说明和 SCD 模型。
+无需 Go 环境时，可从 [v1.6.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.6.0) 下载 Windows amd64 或 Linux amd64 的 IEDLab 包，并用 `SHA256SUMS.txt` 校验。压缩包包含启动说明和 SCD 模型。
 
 ## 快速开始
 
@@ -149,6 +150,7 @@ go run ./cmd/iedlab serve -http 127.0.0.1:8080
 | 按任务查找公开接口 | [API 手册](docs/api/README.zh-CN.md) |
 | 导入工程并绑定采集/控制逻辑 | [SCL 接入](docs/api/scl.zh-CN.md) |
 | 报告、续传与当前值监控 | [工程场景](docs/api/engineering.zh-CN.md) |
+| 发布与订阅经过认证的 UDP/IP 流 | [R-GOOSE 和 R-SV](docs/api/rsession.zh-CN.md) |
 | 运行并改造完整程序 | [示例目录](examples/README.zh-CN.md) |
 | 理解实现职责 | [架构](docs/architecture.zh-CN.md) |
 
@@ -165,7 +167,7 @@ go vet ./...
 
 通过 [GitHub Issues](https://github.com/mababaNiubi/go-iec61850/issues)提交可复现问题，附版本、系统/架构、预期与实际行为，以及脱敏的最小模型或程序。提交 PR 时说明行为变化、按需增加回归测试并执行相关检查。请勿提交设备口令、私有工程、抓包或下载的标准正文。
 
-公开库位于 `mms/`、`ied/`、`scl/`、`simulator/`、`data/`、`goose/`、`sv/` 和 `ethernet/`；`cmd/iedlab/` 是应用，`internal/` 是内部实现。被忽略的 `_local/` 存放对照资料、标准和产物，普通构建不依赖它。
+公开库位于 `mms/`、`ied/`、`scl/`、`simulator/`、`data/`、`goose/`、`sv/`、`ethernet/` 和 `rsession/`；`cmd/iedlab/` 是应用，`internal/` 是内部实现。被忽略的 `_local/` 存放对照资料、标准和产物，普通构建不依赖它。
 
 ## 许可证
 

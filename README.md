@@ -1,12 +1,12 @@
 # go-iec61850
 
-Native Go libraries for IEC 61850 MMS, Layer 2 GOOSE and Sampled Values, with SCL model integration and the IEDLab browser workbench.
+Native Go libraries for IEC 61850 MMS, GOOSE and Sampled Values, with SCL model integration and the IEDLab browser workbench.
 
 English | [简体中文](README.zh-CN.md)
 
 [Quick start](docs/api/quickstart.md) · [API guide](docs/api/README.md) · [Go reference](https://pkg.go.dev/github.com/mababaNiubi/go-iec61850) · [Releases](https://github.com/mababaNiubi/go-iec61850/releases) · [Changelog](CHANGELOG.md)
 
-Use the SDK to connect monitoring applications and device drivers, build model-backed IED simulators, or publish and receive engineered Ethernet streams. IEDLab provides a CLI and an embedded browser interface using the same public packages.
+Use the SDK to connect monitoring applications and device drivers, build model-backed IED simulators, or publish and receive engineered Ethernet and UDP streams. IEDLab provides a CLI and an embedded browser interface using the same public packages.
 
 ## Overview
 
@@ -41,28 +41,29 @@ Key characteristics:
 | SCL | Supported SCD/ICD/CID models, typed point catalogs, datasets, equipment associations, SubNetworks/ServerAt and ExtRef resolution |
 | GOOSE | Layer 2 publication/subscription, typed dataset layouts, retransmission and TAL expiry |
 | SV | Layer 2 publication/subscription, multiple ASDUs, SCL-derived layouts and checked field access |
+| Routable streams | R-GOOSE and R-SV in the source tree, with UDP/IP session v2, HMAC authentication and replay protection |
 | Simulation | Single-device runtimes, multi-IED software stations, custom acquisition and actuator callbacks |
 | IEDLab | SCL import, model browsing, simulation, online reports/control/settings and engineering comparison |
 
-The runtime library has no third-party Go module dependencies and requires no cgo. Supported profiles and limits are described in the [SCL guide](docs/api/scl.md) and [platform notes](docs/platforms.md). Full ACSI/SCL coverage, R-GOOSE/R-SV, PTP, IEC 62351-4 application security and ACSE certificate authentication are outside the current scope; TLS transport protection, ACSE password authentication, GoCB/SVCB enable control and read-only MMS file retrieval are available. Releases do not imply IEC conformance certification.
+The [SCL guide](docs/api/scl.md), [routable streams guide](docs/api/rsession.md) and [platform notes](docs/platforms.md) describe the supported profiles and limits. Full ACSI/SCL coverage, PTP, IEC 62351-4 application security and ACSE certificate authentication are outside the current scope. Releases do not imply IEC conformance certification.
 
 ## Requirements
 
 - Go **1.24 or later** for the SDK and source builds.
 - MMS uses TCP. Loopback examples need no NIC configuration.
-- Physical GOOSE/SV access requires Linux raw-socket permissions or Windows amd64 with Npcap. Memory-link examples need neither. See [platform support](docs/platforms.md).
+- Layer 2 GOOSE/SV access requires Linux raw-socket permissions or Windows amd64 with Npcap. R-GOOSE/R-SV use UDP sockets. See [platform support](docs/platforms.md).
 
 ## Install
 
 Add the SDK to an existing Go module:
 
 ```sh
-go get github.com/mababaNiubi/go-iec61850@v1.5.0
+go get github.com/mababaNiubi/go-iec61850@v1.6.0
 ```
 
 Import the public package you need, such as `github.com/mababaNiubi/go-iec61850/mms` or `ied`. See the [package guide](docs/api/README.md#packages).
 
-For IEDLab without a Go toolchain, download a Windows amd64 or Linux amd64 archive from [v1.5.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.5.0) and verify it against `SHA256SUMS.txt`. Each archive includes startup instructions and SCD models.
+For IEDLab without a Go toolchain, download a Windows amd64 or Linux amd64 archive from [v1.6.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.6.0) and verify it against `SHA256SUMS.txt`. Each archive includes startup instructions and SCD models.
 
 ## Quick start
 
@@ -156,6 +157,7 @@ Open `http://127.0.0.1:8080`. Choose **Station sample → Start station** to run
 | Find public packages and task-specific APIs | [API guide](docs/api/README.md) |
 | Import a model and bind acquisition/control logic | [SCL integration](docs/api/scl.md) |
 | Build monitoring with reports, replay and current reads | [Engineering workflows](docs/api/engineering.md) |
+| Publish and subscribe to authenticated UDP/IP streams | [R-GOOSE and R-SV](docs/api/rsession.md) |
 | Run and adapt a complete application | [Examples](examples/README.md) |
 | Understand implementation boundaries | [Architecture](docs/architecture.md) |
 
@@ -172,7 +174,7 @@ Use `go test -race ./...` where the race detector and a C compiler are available
 
 Report reproducible problems through [GitHub Issues](https://github.com/mababaNiubi/go-iec61850/issues). Include the version, OS/architecture, expected/actual behavior and a minimal sanitized model or program. For pull requests, explain the behavior change, add a focused regression when appropriate, and run the relevant checks. Exclude device credentials, private engineering files, captures and downloaded standards.
 
-The public packages live in `mms/`, `ied/`, `scl/`, `simulator/`, `data/`, `goose/`, `sv/` and `ethernet/`. `cmd/iedlab/` is the application; `internal/` is its implementation. Ignored `_local/` holds references, standards and generated artifacts and is not required for ordinary builds.
+The public packages live in `mms/`, `ied/`, `scl/`, `simulator/`, `data/`, `goose/`, `sv/`, `ethernet/` and `rsession/`. `cmd/iedlab/` is the application; `internal/` is its implementation. Ignored `_local/` holds references, standards and generated artifacts and is not required for ordinary builds.
 
 ## License
 

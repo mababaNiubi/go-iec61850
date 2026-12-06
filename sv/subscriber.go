@@ -80,6 +80,7 @@ type SubscriberStats struct{ Accepted, Frames, Rejected, Filtered, Stale, GapEve
 // lifetime. Duplicate/old samples do not refresh its timeout.
 type Subscriber struct {
 	cfg             SubscriptionConfig
+	pduOnly         bool
 	mu              sync.Mutex
 	last            ASDU
 	lastFrame       Frame
@@ -110,8 +111,25 @@ func referenceOK(s string, optional bool) bool {
 // policy, not a wire TAL. SampleSync zero is rejected unless AllowUnsynchronized explicitly
 // permits it.
 func NewSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
-	if !multicastDestination(cfg.Destination) || !referenceOK(cfg.SVID, false) || !referenceOK(cfg.DataSet, true) {
+	if !multicastDestination(cfg.Destination) {
 		return nil, fmt.Errorf("sv: invalid subscription filter")
+	}
+	return newSubscriber(cfg, false)
+}
+
+// NewPDUSubscriber checks samples after an application transport has
+// authenticated and routed the PDU. Ethernet filters must be zero. Use
+// ProcessPDU or RunPDUs and obtain UDP metadata from the application transport.
+func NewPDUSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
+	if cfg.Destination != ([6]byte{}) || cfg.Source != nil || cfg.APPID != 0 || cfg.VLANID != nil || cfg.RequireUntagged {
+		return nil, fmt.Errorf("sv: Ethernet filters are unavailable for a PDU subscription")
+	}
+	return newSubscriber(cfg, true)
+}
+
+func newSubscriber(cfg SubscriptionConfig, pduOnly bool) (*Subscriber, error) {
+	if !referenceOK(cfg.SVID, false) || !referenceOK(cfg.DataSet, true) {
+		return nil, fmt.Errorf("sv: invalid subscription reference")
 	}
 	if cfg.Source != nil {
 		v := *cfg.Source
@@ -150,7 +168,7 @@ func NewSubscriber(cfg SubscriptionConfig) (*Subscriber, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Subscriber{cfg: cfg, events: make(chan Event, cfg.EventBuffer)}, nil
+	return &Subscriber{cfg: cfg, pduOnly: pduOnly, events: make(chan Event, cfg.EventBuffer)}, nil
 }
 
 func (s *Subscriber) frameMatches(f Frame) bool {
@@ -180,17 +198,39 @@ func sameStreamConfiguration(a, b ASDU) bool {
 // revision, dataset name and raw data length remain pinned to the stream.
 // Returned events are not also queued; Run owns Events().
 func (s *Subscriber) Process(f Frame) ([]Event, error) {
+	if s.pduOnly {
+		return nil, ErrConfiguration
+	}
+	return s.process(f)
+}
+
+// ProcessPDU uses the ordinary ASDU validation and counter state after the
+// transport has accepted a PDU. It is available on PDU subscriptions.
+func (s *Subscriber) ProcessPDU(pdu PDU) ([]Event, error) {
+	if !s.pduOnly {
+		return nil, ErrConfiguration
+	}
+	return s.process(Frame{PDU: pdu})
+}
+
+func (s *Subscriber) process(f Frame) ([]Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.frameMatches(f) {
-		s.stats.Filtered++
-		return nil, ErrMismatch
-	}
-	if !unicastSource(f.Source) {
-		return s.rejectLocked(ErrMalformed)
-	}
-	if _, err := EncodeFrame(f); err != nil {
-		return s.rejectLocked(err)
+	if s.pduOnly {
+		if _, err := EncodePDU(f.PDU); err != nil {
+			return s.rejectLocked(err)
+		}
+	} else {
+		if !s.frameMatches(f) {
+			s.stats.Filtered++
+			return nil, ErrMismatch
+		}
+		if !unicastSource(f.Source) {
+			return s.rejectLocked(ErrMalformed)
+		}
+		if _, err := EncodeFrame(f); err != nil {
+			return s.rejectLocked(err)
+		}
 	}
 	if f.Reserved1 != 0 || f.Reserved2 != 0 || f.PDU.Security != nil {
 		return s.rejectLocked(ErrConfiguration)
@@ -314,6 +354,31 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	if link == nil {
 		return fmt.Errorf("sv: nil frame link")
 	}
+	if s.pduOnly {
+		return ErrConfiguration
+	}
+	return s.run(ctx, func(ctx context.Context) ([]byte, *PDU, error) {
+		frame, err := link.ReadFrame(ctx)
+		return frame, nil, err
+	})
+}
+
+// RunPDUs delivers sample and receive-timeout events from an application
+// transport. The reader must honor cancellation and skip rejected input.
+func (s *Subscriber) RunPDUs(ctx context.Context, read func(context.Context) (PDU, error)) error {
+	if !s.pduOnly || read == nil {
+		return ErrConfiguration
+	}
+	return s.run(ctx, func(ctx context.Context) ([]byte, *PDU, error) {
+		pdu, err := read(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, &pdu, nil
+	})
+}
+
+func (s *Subscriber) run(ctx context.Context, read func(context.Context) ([]byte, *PDU, error)) error {
 	if !s.running.CompareAndSwap(false, true) {
 		return ErrRunning
 	}
@@ -321,6 +386,7 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	readCtx, cancel := context.WithCancel(ctx)
 	type readResult struct {
 		frame []byte
+		pdu   *PDU
 		err   error
 	}
 	packets := make(chan readResult, 1)
@@ -328,16 +394,16 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 	go func() {
 		defer close(done)
 		for {
-			b, err := link.ReadFrame(readCtx)
-			if len(b) > 0 {
+			b, pdu, err := read(readCtx)
+			if len(b) > 0 || pdu != nil {
 				select {
-				case packets <- readResult{frame: b}:
+				case packets <- readResult{frame: b, pdu: pdu}:
 				case <-readCtx.Done():
 					return
 				}
-			}
-			if err == nil && len(b) > 0 {
-				continue
+				if err == nil {
+					continue
+				}
 			}
 			if err == nil {
 				err = fmt.Errorf("sv: frame reader returned an empty frame")
@@ -384,7 +450,13 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 				}
 				return item.err
 			}
-			f, err := DecodeFrame(item.frame)
+			var f Frame
+			var err error
+			if item.pdu != nil {
+				f.PDU = *item.pdu
+			} else {
+				f, err = DecodeFrame(item.frame)
+			}
 			if err != nil {
 				s.mu.Lock()
 				if errors.Is(err, ErrNotSV) {
@@ -401,7 +473,7 @@ func (s *Subscriber) Run(ctx context.Context, link FrameIO) error {
 					return err
 				}
 			}
-			events, err := s.Process(f)
+			events, err := s.process(f)
 			if err == nil {
 				for _, e := range events {
 					if err = s.emit(ctx, e); err != nil {

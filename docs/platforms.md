@@ -2,7 +2,7 @@
 
 English | [简体中文](platforms.zh-CN.md)
 
-The protocol core is pure Go. MMS uses TCP; GOOSE/SV use Ethernet, so TCP loopback cannot replace Layer 2 testing.
+The protocol core is pure Go. MMS uses TCP, Layer 2 GOOSE/SV use Ethernet, and R-GOOSE/R-SV use UDP. See the [routable streams guide](api/rsession.md) for socket and interface configuration. The table covers raw Ethernet adapters.
 
 | Platform | Access method | Requirements |
 |---|---|---|
@@ -12,7 +12,7 @@ The protocol core is pure Go. MMS uses TCP; GOOSE/SV use Ethernet, so TCP loopba
 
 `ethernet.Open` requires an explicit interface. Windows accepts an Npcap name, full description, or list index; Linux accepts an interface name. Non-Ethernet link types such as loopback are rejected. Use `-list` on a GOOSE/SV command-line tool to inspect interfaces.
 
-## Windows multicast delivery
+## Windows Layer 2 multicast delivery
 
 Non-promiscuous capture does not automatically register the target multicast group in the interface's receive table. Some interfaces do not deliver IEC 61850 multicast in that mode; this occurred in earlier cross-VM runs. Explicitly use `-promiscuous` on a dedicated interface when required, or set `ethernet.Config{Promiscuous: true}`. Protocol and VLAN filtering still applies.
 

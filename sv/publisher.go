@@ -33,10 +33,20 @@ type PublisherConfig struct {
 	Clock          Clock
 }
 
+// PDUPublisherConfig supplies Sampled Values to an application transport.
+// Interval, CounterModulus and Clock use the same rules as PublisherConfig.
+type PDUPublisherConfig struct {
+	PDU            PDU
+	Interval       time.Duration
+	CounterModulus uint32
+	Clock          Clock
+}
+
 // Publisher sends new samples periodically. Unlike GOOSE, it never retransmits
 // a sample. Counters advance after successful sends and skipped schedule slots.
 type Publisher struct {
-	link          FrameIO
+	write         func(context.Context, []byte) error
+	encode        func(Frame) ([]byte, error)
 	cfg           PublisherConfig
 	mu            sync.Mutex
 	frame         Frame
@@ -69,8 +79,26 @@ func NewPublisher(link FrameIO, cfg PublisherConfig) (*Publisher, error) {
 	if !multicastDestination(cfg.Frame.Destination) || !unicastSource(cfg.Frame.Source) {
 		return nil, fmt.Errorf("sv: publisher requires a multicast destination and unicast source")
 	}
-	if cfg.Frame.Reserved1 != 0 || cfg.Frame.Reserved2 != 0 || cfg.Frame.PDU.Security != nil {
+	if cfg.Frame.Reserved1 != 0 || cfg.Frame.Reserved2 != 0 {
 		return nil, fmt.Errorf("sv: security/reserved extensions are not supported")
+	}
+	return newPublisher(link.WriteFrame, EncodeFrame, cfg)
+}
+
+// NewPDUPublisher schedules and encodes SV APDUs for a cancellable writer.
+// It emits no Ethernet header. The caller owns acquisition and synchronization.
+func NewPDUPublisher(write func(context.Context, []byte) error, cfg PDUPublisherConfig) (*Publisher, error) {
+	if write == nil {
+		return nil, fmt.Errorf("sv: nil PDU writer")
+	}
+	return newPublisher(write, func(f Frame) ([]byte, error) { return EncodePDU(f.PDU) },
+		PublisherConfig{Frame: Frame{PDU: cfg.PDU}, Interval: cfg.Interval,
+			CounterModulus: cfg.CounterModulus, Clock: cfg.Clock})
+}
+
+func newPublisher(write func(context.Context, []byte) error, encode func(Frame) ([]byte, error), cfg PublisherConfig) (*Publisher, error) {
+	if cfg.Frame.PDU.Security != nil {
+		return nil, fmt.Errorf("sv: embedded APDU security is not supported")
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = systemClock{}
@@ -87,7 +115,7 @@ func NewPublisher(link FrameIO, cfg PublisherConfig) (*Publisher, error) {
 		return nil, err
 	}
 	frame := cfg.Frame.Clone()
-	if _, err = EncodeFrame(frame); err != nil {
+	if _, err = encode(frame); err != nil {
 		return nil, err
 	}
 	counts := make(map[string]uint32)
@@ -112,7 +140,7 @@ func NewPublisher(link FrameIO, cfg PublisherConfig) (*Publisher, error) {
 		steps[i] = counts[a.SVID]
 	}
 	cfg.Frame = frame.Clone()
-	return &Publisher{link: link, cfg: cfg, frame: frame, steps: steps}, nil
+	return &Publisher{write: write, encode: encode, cfg: cfg, frame: frame, steps: steps}, nil
 }
 
 // UpdateData copies one ASDU's raw sequence data. Configuration and byte length
@@ -133,7 +161,7 @@ func (p *Publisher) UpdateData(index int, raw []byte) error {
 // Snapshot returns an independent copy of the current frame and next sample counters.
 func (p *Publisher) Snapshot() Frame { p.mu.Lock(); defer p.mu.Unlock(); return p.frame.Clone() }
 
-// Sent returns the number of successfully transmitted Ethernet frames.
+// Sent returns the number of successfully transmitted messages.
 func (p *Publisher) Sent() uint64 { p.mu.Lock(); defer p.mu.Unlock(); return p.sent }
 
 // SkippedSlots returns missed software schedule slots; skipped slots advance sample
@@ -168,11 +196,11 @@ func (p *Publisher) publish(ctx context.Context) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	encoded, err := EncodeFrame(p.frame)
+	encoded, err := p.encode(p.frame)
 	if err != nil {
 		return err
 	}
-	if err = p.link.WriteFrame(ctx, encoded); err != nil {
+	if err = p.write(ctx, encoded); err != nil {
 		return err
 	}
 	p.advanceLocked(1)

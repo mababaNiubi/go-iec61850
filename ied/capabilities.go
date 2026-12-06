@@ -40,7 +40,7 @@ type CapabilityMatrix struct {
 // bits to the same profile.
 func Capabilities() CapabilityMatrix {
 	return CapabilityMatrix{
-		Version: "1.5.0",
+		Version: "1.6.0",
 		Rows: []Capability{
 			// MMS client role.
 			{Area: "client", Service: "association identify/status/conclude", Status: Supported, Package: "mms"},
@@ -77,9 +77,9 @@ func Capabilities() CapabilityMatrix {
 
 			// Publisher/subscriber roles.
 			{Area: "goose", Service: "publish/subscribe over software bus or Ethernet", Status: Supported, Package: "goose"},
-			{Area: "goose", Service: "R-GOOSE (routable, session SPDU)", Status: Unsupported},
+			{Area: "goose", Service: "R-GOOSE (routable, session SPDU)", Status: Conditional, Package: "rsession", Restriction: "session v2 with provisioned HMAC-SHA-256-128 keys and one APDU per datagram"},
 			{Area: "sv", Service: "publish/subscribe sampled values from model values", Status: Conditional, Package: "sv/simulator", Restriction: "unsynchronized snapshots of modeled MU values; no waveform synthesis"},
-			{Area: "sv", Service: "R-SV (routable, session SPDU)", Status: Unsupported},
+			{Area: "sv", Service: "R-SV (routable, session SPDU)", Status: Conditional, Package: "rsession", Restriction: "session v2 with provisioned HMAC-SHA-256-128 keys and one APDU per datagram"},
 		},
 	}
 }

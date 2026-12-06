@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0 - 2026-12-06
+
+- Add R-GOOSE and R-SV publication and subscription over UDP/IP with session v2, HMAC-SHA-256-128, key rotation and replay protection. Verify both directions against libiec61850 v1.6.2.1.
+
 ## 1.5.0 - 2026-11-18
 
 - Add a TLS transport under the unchanged ISO/ACSE/MMS stack with strict policy validation, mutual certificate authentication, redacted security events and no silent downgrade.
