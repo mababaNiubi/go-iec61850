@@ -13,6 +13,20 @@ import (
 // Device resolves a single access point into an independent MMS store and
 // its configured GOOSE streams. Other IEDs may use different profiles.
 func (s *System) Device(iedName, apName string) (*IED, error) {
+	return s.DeviceWithOptions(iedName, apName, DeviceOptions{})
+}
+
+// DeviceOptions selects application profiles for the modeled server.
+type DeviceOptions struct {
+	// AllowRoutableStreams compiles R-GOOSE and R-SV application profiles
+	// without requiring Ethernet addressing. Configure UDP and HMAC in
+	// the application. Layer 2 streams keep their normal checks.
+	AllowRoutableStreams bool
+}
+
+// DeviceWithOptions resolves an access point with explicit profile options.
+// A ServerAt alias uses the same options as the owning device.
+func (s *System) DeviceWithOptions(iedName, apName string, options DeviceOptions) (*IED, error) {
 	owner, err := s.ServerAccessPoint(iedName, apName)
 	if err != nil {
 		return nil, err
@@ -20,7 +34,7 @@ func (s *System) Device(iedName, apName string) (*IED, error) {
 	if owner != "" && owner != apName {
 		// Construct the owning logical server once; the alias only supplies
 		// another physical endpoint and must not invent duplicate GSE blocks.
-		d, err := s.Device(iedName, owner)
+		d, err := s.DeviceWithOptions(iedName, owner, options)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +84,7 @@ func (s *System) Device(iedName, apName string) (*IED, error) {
 			}
 		}
 	}
-	if err = d.configureCommunication(ap); err != nil {
+	if err = d.configureCommunication(ap, options); err != nil {
 		return nil, fmt.Errorf("scl: %s/%s: %w", iedName, apName, err)
 	}
 	return d, nil

@@ -1261,6 +1261,34 @@ dialog select {
 }
 .service-actions input[type="number"] { width: 76px; }
 .stream-card select, .stream-card textarea { max-width: 100%; width: 100%; }
+.routable-content, .routable-routes { display: grid; gap: 1rem; }
+.routable-content > h3, .routable-content > p { margin: 0; }
+.routable-fields {
+  border: 0;
+  padding: 0;
+  margin: .8rem 0 0;
+  min-width: 0;
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.routable-fields label { display: block; margin-bottom: .3rem; }
+.routable-fields input:not([type="checkbox"]) { width: 100%; }
+.routable-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.routable-actions label { display: inline-flex; margin: 0; }
+.routable-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.routable-heading h4 { margin: 0; overflow-wrap: anywhere; }
+.routable-address { overflow-wrap: anywhere; margin: .4rem 0; }
+.routable-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: .7rem;
+  margin: .8rem 0;
+}
+.routable-metrics b { display: block; font-variant-numeric: tabular-nums; }
+.routable-metrics span { font-size: .85em; color: var(--muted); }
+.routable-data { margin-top: .8rem; max-height: 22rem; overflow: auto; }
+.routable-data td { overflow-wrap: anywhere; }
 .stream-card pre, .project-panel pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

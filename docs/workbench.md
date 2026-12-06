@@ -42,6 +42,22 @@ The parser accepts SCD, ICD and CID files with the supported SCL profile. Choose
 
 Model paths and declared types come from the imported SCL. Static datasets and GSE addresses are resolved by the existing `scl` package. Parse errors and unsupported profiles are displayed to the user. Client-only access points display their GOOSE input declarations.
 
+## Routable GOOSE and SV
+
+Import SCL, select the IED/AP declaring the stream, and open **Routable streams**. The workbench derives the dataset layout, stream identifiers, revision and suggested APPID from SCL. It accepts ordinary GOOSE/SV declarations and the explicit `R-GOOSE` and `R-SV` Protocol values. Supply the UDP addresses, APPID and provisioned HMAC key in the form. Publishers send the modeled acquisition values, so point edits and value generators update the UDP stream. The monitor checks the peer and HMAC before showing decoded values and sequence, sample and rejection statistics. [Loopback and multicast example](../examples/routable/workbench/README.md)
+
+| HTTP request | Use |
+|---|---|
+| `GET /api/devices/{id}/routable-streams` | List the selected device's stream references, dataset, confRev and suggested APPID |
+| `GET /api/routable/interfaces` | List multicast-capable interfaces and their local IPv4 addresses |
+| `POST /api/devices/{id}/routable-routes` | Start one publisher or subscriber with `stream`, `role`, `delivery`, `address`, numeric `appid`, `keyId`, and `keyHex` |
+| `GET /api/routable/routes` | Read endpoint status, latest data, counters and last rejection |
+| `DELETE /api/routable/routes/{id}` | Stop the route and release its socket |
+
+For `role: "subscribe"`, pass `peer` as the publisher IP or IP:port. For `role: "publish"`, optional `bind` fixes the local IP and source port. Use `delivery: "multicast"` with an IPv4 group in `address` and an explicit `interface`. The multicast publisher accepts `ttl`, defaulting to one. The optional `simulation` flag marks a publication or allows marked traffic on a subscription. `nominalFrequency` selects 50 or 60 Hz for per-period SV profiles. The route creation request supplies the key bytes. Status exposes the key ID.
+
+The session profile is version 2 with HMAC-SHA-256-128. The workbench keeps sequence checkpoints and authenticated receive windows for reopened routes within its process. [R-session API](api/rsession.md)
+
 ## Run the simulator from a terminal
 
 ```sh

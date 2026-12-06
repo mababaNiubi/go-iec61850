@@ -19,6 +19,8 @@ R-SV spdu=0 svID=BayMU smpCnt=1 current=1260 mA quality=0x0
 
 示例打开回环 UDP 套接字，为每条流生成临时密钥。部署时发布端与订阅端可以独立运行。两端使用一致的 APPID、密钥 ID、密钥以及工程数据集或采样布局。[完整注释代码](../../examples/routable/main.go)
 
+当前源码可通过 `system.DeviceWithOptions(ied, ap, scl.DeviceOptions{AllowRoutableStreams: true})` 直接绑定 SCL，再查询 `GOOSEPDUStreams()` 和 `SVPDUProfiles()`。GOOSE 流可用 `RunPDUs(ctx, sender.SendAPDU)` 上送模型数据集变化。SV 可将 `simulator.ModelSVSource(model, profile)` 返回的采样源交给 `simulator.RunSampledValuesPDUs`，发送回调用 `sender.SendSV`。工作台复用这套绑定。[IEDLab 示例](../../examples/routable/workbench/README.zh-CN.md)
+
 ## 配置 UDP 路由
 
 | API | 配置与资源归属 |

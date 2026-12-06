@@ -40,7 +40,7 @@ type CapabilityMatrix struct {
 // bits to the same profile.
 func Capabilities() CapabilityMatrix {
 	return CapabilityMatrix{
-		Version: "1.6.0",
+		Version: "1.7.0",
 		Rows: []Capability{
 			// MMS client role.
 			{Area: "client", Service: "association identify/status/conclude", Status: Supported, Package: "mms"},

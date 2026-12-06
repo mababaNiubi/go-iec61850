@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 - 2026-12-06
+
+- Configure and monitor SCL-backed R-GOOSE/R-SV routes in IEDLab. Publish model values over unicast or multicast UDP and inspect decoded data, sequence gaps, sample gaps and HMAC failures.
+
 ## 1.6.0 - 2026-12-06
 
 - Add R-GOOSE and R-SV publication and subscription over UDP/IP with session v2, HMAC-SHA-256-128, key rotation and replay protection. Verify both directions against libiec61850 v1.6.2.1.

@@ -22,6 +22,7 @@ Run all commands from the repository root.
 | Update a measurement and send two consecutive samples | [SV](sv/publish-subscribe/main.go) | `go run ./examples/sv/publish-subscribe` |
 | Place integers, floats, Quality, and UTC at explicit offsets | [SV byte layout](sv/data-layout/main.go) | `go run ./examples/sv/data-layout` |
 | Monitor breaker status and current samples over authenticated UDP | [R-GOOSE/R-SV](routable/main.go) | `go run ./examples/routable` |
+| Import SCL and monitor authenticated UDP streams in IEDLab | [Routable workbench](routable/workbench/README.md) | `go run ./cmd/iedlab serve -file examples/routable/workbench/routable-lab.scd` |
 
 The four MMS examples for reading, batching, browsing, and named lists start and close a temporary loopback peer by default. To use the sample command-line server instead, start `go run ./cmd/iedlab protocol mms-server`, then add `-address 127.0.0.1:8102` to the example command. These examples expect its `sample` variables. The report example includes both endpoints locally.
 

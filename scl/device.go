@@ -11,6 +11,7 @@ import (
 
 	"github.com/mababaNiubi/go-iec61850/data"
 	"github.com/mababaNiubi/go-iec61850/mms"
+	"github.com/mababaNiubi/go-iec61850/sv"
 )
 
 // IED is a model-backed MMS Store. Its engineering configuration is fixed at
@@ -25,6 +26,8 @@ type IED struct {
 	binary            map[mms.ObjectName]bool
 	sets              map[mms.ObjectName]mms.NamedList
 	streams           map[mms.ObjectName]*Stream
+	pduStreams        map[mms.ObjectName]*Stream
+	svProfiles        []sv.Profile
 	gocbs             map[mms.ObjectName]*Stream
 	svcbs             map[mms.ObjectName]*svcb
 	svcbByRef         map[string]*svcb

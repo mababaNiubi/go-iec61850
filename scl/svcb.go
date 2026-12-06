@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/mababaNiubi/go-iec61850/mms"
+	"github.com/mababaNiubi/go-iec61850/sv"
 )
 
 // Sampled-value control block modeling. The SVCB echoes the engineered SV
@@ -38,12 +39,16 @@ type svcb struct {
 	reserved  bool
 }
 
-func (d *IED) addSVCBs() error {
-	profiles, err := d.system.SVStreams(d.name, d.ap)
+func (d *IED) addSVCBs(options DeviceOptions) error {
+	profiles, err := d.system.svStreams(d.name, d.ap, options.AllowRoutableStreams)
 	if err != nil {
 		return err
 	}
+	d.svProfiles = profiles
 	for _, profile := range profiles {
+		if profile.Destination == ([6]byte{}) {
+			continue
+		}
 		parts := strings.Split(profile.Reference, "/")
 		if len(parts) != 4 {
 			return fmt.Errorf("scl: invalid SV reference %q", profile.Reference)
@@ -105,6 +110,16 @@ func (d *IED) addSVCBs() error {
 		d.mu.Unlock()
 	}
 	return nil
+}
+
+// SVPDUProfiles returns independent profiles for SV application PDUs. The
+// profiles include routable-only controls when enabled by DeviceOptions.
+func (d *IED) SVPDUProfiles() []sv.Profile {
+	profiles := make([]sv.Profile, len(d.svProfiles))
+	for i, profile := range d.svProfiles {
+		profiles[i] = profile.Clone()
+	}
+	return profiles
 }
 
 // SVEnabled reports whether the engineered SV stream publishes. Unknown

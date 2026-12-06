@@ -50,6 +50,7 @@ type Manager struct {
 	closed      bool
 	log         journal
 	stations    map[string]*stationRun
+	routable    routableRoutes // m.mu protects route registration
 }
 type device struct {
 	id, docID, name, ap string
@@ -185,7 +186,7 @@ func (m *Manager) Select(docID, name, ap string) (DeviceSummary, error) {
 	if len(m.devices) >= 32 {
 		return DeviceSummary{}, fmt.Errorf("workspace limit is 32 instantiated IEDs")
 	}
-	ied, err := doc.system.Device(name, ap)
+	ied, err := doc.system.DeviceWithOptions(name, ap, scl.DeviceOptions{AllowRoutableStreams: true})
 	if err != nil {
 		return DeviceSummary{}, err
 	}
@@ -345,7 +346,17 @@ func (m *Manager) Close() error {
 	for _, c := range m.connections {
 		conns = append(conns, c)
 	}
+	routes := make([]*routableRun, 0, len(m.routable.runs))
+	for _, route := range m.routable.runs {
+		routes = append(routes, route)
+	}
 	m.mu.Unlock()
+	for _, route := range routes {
+		route.cancel()
+	}
+	for _, route := range routes {
+		<-route.done
+	}
 	var failures []error
 	for _, station := range m.stations {
 		failures = append(failures, station.runtime.Close())

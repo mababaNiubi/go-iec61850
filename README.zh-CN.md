@@ -51,12 +51,12 @@ SCL 工程声明将逻辑设备、测点、数据集和网络流映射为经过�
 在已有 Go 模块中添加 SDK：
 
 ```sh
-go get github.com/mababaNiubi/go-iec61850@v1.6.0
+go get github.com/mababaNiubi/go-iec61850@v1.7.0
 ```
 
 按需导入 `github.com/mababaNiubi/go-iec61850/mms`、`ied` 等公开包，参见[包选择](docs/api/README.zh-CN.md#包选择)。
 
-无需 Go 环境时，可从 [v1.6.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.6.0) 下载 Windows amd64 或 Linux amd64 的 IEDLab 包，并用 `SHA256SUMS.txt` 校验。压缩包包含启动说明和 SCD 模型。
+无需 Go 环境时，可从 [v1.7.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.7.0) 下载 Windows amd64 或 Linux amd64 的 IEDLab 包，并用 `SHA256SUMS.txt` 校验。压缩包包含启动说明和 SCD 模型。
 
 ## 快速开始
 
@@ -141,6 +141,8 @@ go run ./cmd/iedlab serve -http 127.0.0.1:8080
 打开 `http://127.0.0.1:8080`，选择“整站示例 → 启动整站”，在软件 GOOSE/SV 总线上运行示例 IED。也可导入自己的 SCL 检查模型或配置模拟器。前端嵌入可执行文件。
 
 [工作台指南](docs/workbench.zh-CN.md) · [CLI 参考](cmd/README.zh-CN.md) · [完整站点](examples/scd/station/README.zh-CN.md)
+
+当前工作台源码提供 **可路由流** 页，可从 SCL 配置经过认证的 UDP 发布订阅并查看实时数据和接收诊断。[R-GOOSE 与 R-SV 工作台示例](examples/routable/workbench/README.zh-CN.md)
 
 ## 文档与示例
 

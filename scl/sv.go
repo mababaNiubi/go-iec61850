@@ -59,10 +59,14 @@ func svBoolean(raw, field string, def bool) (bool, error) {
 	}
 }
 
-// SVStreams resolves the ordinary multicast SampledValueControls of one AP.
+// SVStreams resolves the Layer 2 SampledValueControls of one AP.
 // It shares the namespace/type parser with MMS/GOOSE and does not construct an
 // MMS server, so SV-only models and SV-specific widths remain independent.
 func (s *System) SVStreams(ied, ap string) ([]sv.Profile, error) {
+	return s.svStreams(ied, ap, false)
+}
+
+func (s *System) svStreams(ied, ap string, allowRoutable bool) ([]sv.Profile, error) {
 	a, err := s.find(ied, ap)
 	if err != nil {
 		return nil, err
@@ -74,7 +78,7 @@ func (s *System) SVStreams(ied, ap string) ([]sv.Profile, error) {
 	for _, ld := range a.Server.Devices {
 		for _, ln := range ld.Zero {
 			for _, block := range ln.Sampled {
-				profile, err := s.SVStream(ied + "/" + ap + "/" + ld.Inst + "/" + block.Name)
+				profile, err := s.svStream(ied+"/"+ap+"/"+ld.Inst+"/"+block.Name, allowRoutable)
 				if err != nil {
 					return nil, err
 				}
@@ -90,9 +94,13 @@ func (s *System) SVStreams(ied, ap string) ([]sv.Profile, error) {
 	return out, nil
 }
 
-// SVStream resolves a complete IED/AP/LDevice/SVCB reference to an engineered multicast SV
+// SVStream resolves a complete IED/AP/LDevice/SVCB reference to an engineered Layer 2 SV
 // profile. It opens no transport.
 func (s *System) SVStream(reference string) (sv.Profile, error) {
+	return s.svStream(reference, false)
+}
+
+func (s *System) svStream(reference string, allowRoutable bool) (sv.Profile, error) {
 	parts := strings.Split(reference, "/")
 	if len(parts) != 4 {
 		return sv.Profile{}, fmt.Errorf("scl: SV reference requires IED/AP/LDevice/SVCB")
@@ -125,20 +133,32 @@ func (s *System) SVStream(reference string) (sv.Profile, error) {
 	if !ok {
 		return sv.Profile{}, fmt.Errorf("scl: unknown SampledValueControl %q", reference)
 	}
-	profile, err := s.compileSV(reference, parts, ap, ld, b)
+	profile, err := s.compileSV(reference, parts, ap, ld, b, allowRoutable)
 	if err != nil {
 		return sv.Profile{}, fmt.Errorf("scl: %s: %w", reference, err)
 	}
 	return profile, nil
 }
 
-func (s *System) compileSV(reference string, parts []string, ap accessPoint, ld logicalDevice, b svControlXML) (sv.Profile, error) {
+func (s *System) compileSV(reference string, parts []string, ap accessPoint, ld logicalDevice, b svControlXML, allowRoutable bool) (sv.Profile, error) {
 	p := sv.Profile{Reference: reference, SVID: b.ID}
-	if len(b.Protocols) != 0 || b.Security != "" && b.Security != "None" {
+	explicitRoutable := len(b.Protocols) == 1 && strings.TrimSpace(b.Protocols[0]) == "R-SV"
+	if len(b.Protocols) != 0 && (!allowRoutable || !explicitRoutable) {
 		return p, fmt.Errorf("secured or routable SV is unsupported")
 	}
+	route, err := s.svRoute(parts)
+	if err != nil {
+		return p, err
+	}
+	routable := allowRoutable && (explicitRoutable || route == nil || !hasMACParameter(route.Address))
+	if b.Security != "" && b.Security != "None" && !(routable && b.Security == "Signature") {
+		return p, fmt.Errorf("unsupported SV security profile")
+	}
 	multicast, err := svBoolean(b.Multicast, "multicast", true)
-	if err != nil || !multicast {
+	if err != nil {
+		return p, err
+	}
+	if !routable && !multicast {
 		return p, fmt.Errorf("unicast SVCB reservation is unsupported")
 	}
 	n, err := svNumber(b.Revision, "confRev", 1, 1<<32-1)
@@ -205,7 +225,21 @@ func (s *System) compileSV(reference string, parts []string, ap accessPoint, ld 
 		domain = parts[0] + ld.Inst
 	}
 	p.DataSet = domain + "/LLN0$" + set.Name
-	if err := s.svAddress(&p, parts); err != nil {
+	if routable {
+		if route != nil {
+			params, err := parameters(route.Address)
+			if err != nil {
+				return p, err
+			}
+			if app, ok := params["APPID"]; ok {
+				id, err := strconv.ParseUint(app, 16, 16)
+				if err != nil {
+					return p, fmt.Errorf("invalid hexadecimal SV APPID")
+				}
+				p.APPID = uint16(id)
+			}
+		}
+	} else if err := svAddress(&p, route); err != nil {
 		return p, err
 	}
 	budget := 65536
@@ -220,25 +254,27 @@ func (s *System) compileSV(reference string, parts []string, ap accessPoint, ld 
 			p.Layout.Size += member.Fields[i].Width
 		}
 		if p.Layout.Size > sv.MaxAPDUSize {
-			return p, fmt.Errorf("SV dataset exceeds Ethernet payload")
+			return p, fmt.Errorf("SV dataset exceeds the payload limit")
 		}
 		p.Layout.Members = append(p.Layout.Members, member)
 	}
-	// Include all configured optional fields and ASDUs in the MTU check.
-	if _, err := p.NewFrame([6]byte{2, 0, 0, 0, 0, 1}); err != nil {
-		return p, err
+	// Include all configured optional fields and ASDUs in the payload check.
+	if routable {
+		_, err = p.NewPDU()
+	} else {
+		_, err = p.NewFrame([6]byte{2, 0, 0, 0, 0, 1})
 	}
-	return p, nil
+	return p, err
 }
 
-func (s *System) svAddress(p *sv.Profile, parts []string) error {
+func (s *System) svRoute(parts []string) (*smvXML, error) {
 	var route *smvXML
 	for _, connection := range s.doc.Connections {
 		if connection.IED == parts[0] && connection.AP == parts[1] {
 			for _, smv := range connection.SMV {
 				if smv.LD == parts[2] && smv.Block == parts[3] {
 					if route != nil {
-						return fmt.Errorf("ambiguous SMV communication address")
+						return nil, fmt.Errorf("ambiguous SMV communication address")
 					}
 					smv := smv
 					route = &smv
@@ -246,6 +282,10 @@ func (s *System) svAddress(p *sv.Profile, parts []string) error {
 			}
 		}
 	}
+	return route, nil
+}
+
+func svAddress(p *sv.Profile, route *smvXML) error {
 	if route == nil {
 		return fmt.Errorf("missing SMV communication address")
 	}

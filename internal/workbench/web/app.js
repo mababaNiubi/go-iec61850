@@ -2,6 +2,7 @@
 // This frontend has no build step. Put breakpoints in api(), selectDevice(),
 // savePoint() and operate() to follow the HTTP -> Go -> MMS -> feedback path.
 import { createEngineeringUI } from "./engineering.js";
+import { createRoutableUI } from "./routable.js";
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) =>
   String(value ?? "").replace(
@@ -27,6 +28,7 @@ const dictionaries = {
     connectSim: "Connect client",
     model: "Data model",
     goose: "Datasets & GOOSE",
+    routable: "Routable streams",
     client: "MMS client",
     structures: "Structures",
     reference: "OBJECT REFERENCE",
@@ -101,6 +103,7 @@ const dictionaries = {
     connectSim: "连接 MMS 客户端",
     model: "数据模型",
     goose: "数据集与 GOOSE",
+    routable: "可路由流",
     client: "MMS 客户端",
     structures: "显示结构",
     reference: "对象引用",
@@ -224,6 +227,7 @@ function notify(message, error = false) {
 }
 
 const engineeringUI = createEngineeringUI({api, state, esc, guard, notify, locale:() => language, readRemote});
+const routableUI = createRoutableUI({api, state, esc, guard, notify, locale: () => language});
 function guard(fn) {
   return async (event) => {
     try {
@@ -235,6 +239,7 @@ function guard(fn) {
 }
 function applyLanguage() {
   engineeringUI.languageChanged();
+  routableUI.languageChanged();
   document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
   document.querySelectorAll("[data-i18n]").forEach((element) => {
     element.textContent = tr(element.dataset.i18n);
@@ -449,7 +454,7 @@ async function selectDevice(doc, ap) {
   renderFilters();
   await refreshDetail();
   await refreshState();
-  showTab("model");
+  showTab(state.tab === "routable" ? "routable" : "model");
 }
 async function refreshDetail() {
   if (!state.deviceId) return;
@@ -1073,9 +1078,10 @@ function showTab(tab) {
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  for (const name of ["model", "goose", "client", "playback", "engineering"])
+  for (const name of ["model", "goose", "routable", "client", "playback", "engineering"])
     $("#" + name + "-view").classList.toggle("hidden", name !== tab);
   if (tab === "goose") renderStreams();
+  if (tab === "routable") routableUI.open().catch((error) => notify(error.message, true));
   if (tab === "client") renderConnections();
   if (tab === "playback") refreshRecordings().catch(() => renderPlayback());
   if (tab === "engineering") renderEngineering();

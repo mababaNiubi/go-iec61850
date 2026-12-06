@@ -35,6 +35,39 @@ func RunSampledValues(ctx context.Context, link sv.FrameIO, source SampledValues
 	if link == nil {
 		return fmt.Errorf("simulator: missing SV link")
 	}
+	return runSampledValues(ctx, frame.PDU, source, config.CounterModulus, interval, func(ctx context.Context, pdu sv.PDU) error {
+		frame.PDU = pdu
+		raw, err := sv.EncodeFrame(frame)
+		if err != nil {
+			return err
+		}
+		return link.WriteFrame(ctx, raw)
+	})
+}
+
+// RunSampledValuesPDUs acquires the same engineered samples as RunSampledValues
+// and delivers them to an application transport, such as an R-SV sender. The
+// writer must honor cancellation and finish using the PDU before it returns.
+func RunSampledValuesPDUs(ctx context.Context, source SampledValues, write func(context.Context, sv.PDU) error) error {
+	if write == nil {
+		return fmt.Errorf("simulator: missing SV PDU writer")
+	}
+	pdu, err := source.Profile.NewPDU()
+	if err != nil {
+		return err
+	}
+	cfg, err := source.Profile.PDUSubscriptionConfig(sampledValuesOptions(source))
+	if err != nil {
+		return err
+	}
+	interval, err := sampledValuesInterval(source)
+	if err != nil {
+		return err
+	}
+	return runSampledValues(ctx, pdu, source, cfg.CounterModulus, interval, write)
+}
+
+func runSampledValues(ctx context.Context, pdu sv.PDU, source SampledValues, modulus uint32, interval time.Duration, write func(context.Context, sv.PDU) error) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var counter uint32
@@ -46,8 +79,8 @@ func RunSampledValues(ctx context.Context, link sv.FrameIO, source SampledValues
 			if source.Enabled != nil && !source.Enabled() {
 				continue
 			}
-			for i := range frame.PDU.ASDUs {
-				a := &frame.PDU.ASDUs[i]
+			for i := range pdu.ASDUs {
+				a := &pdu.ASDUs[i]
 				a.SampleCount = uint16(counter)
 				a.SampleSync = source.SampleSync
 				clear(a.Data)
@@ -60,13 +93,9 @@ func RunSampledValues(ctx context.Context, link sv.FrameIO, source SampledValues
 					raw, _ := data.UTC(time.Now()).Bytes()
 					copy(a.RefreshTime[:], raw)
 				}
-				counter = (counter + 1) % config.CounterModulus
+				counter = (counter + 1) % modulus
 			}
-			raw, err := sv.EncodeFrame(frame)
-			if err != nil {
-				return err
-			}
-			if err = link.WriteFrame(ctx, raw); err != nil {
+			if err := write(ctx, pdu); err != nil {
 				return err
 			}
 		}
@@ -76,16 +105,25 @@ func prepareSV(source SampledValues) (sv.Frame, sv.SubscriptionConfig, time.Dura
 	if source.Source == [6]byte{} {
 		source.Source = [6]byte{2, 0, 0, 0, 0, 2}
 	}
-	if source.SampleSync > 2 {
-		return sv.Frame{}, sv.SubscriptionConfig{}, 0, fmt.Errorf("simulator: invalid smpSynch")
-	}
 	frame, err := source.Profile.NewFrame(source.Source)
 	if err != nil {
 		return frame, sv.SubscriptionConfig{}, 0, err
 	}
-	cfg, err := source.Profile.SubscriptionConfig(sv.SubscriptionOptions{NominalFrequency: source.NominalFrequency, SyncPolicy: sv.AnySynchronization})
+	cfg, err := source.Profile.SubscriptionConfig(sampledValuesOptions(source))
 	if err != nil {
 		return frame, cfg, 0, err
+	}
+	interval, err := sampledValuesInterval(source)
+	return frame, cfg, interval, err
+}
+
+func sampledValuesOptions(source SampledValues) sv.SubscriptionOptions {
+	return sv.SubscriptionOptions{NominalFrequency: source.NominalFrequency, SyncPolicy: sv.AnySynchronization}
+}
+
+func sampledValuesInterval(source SampledValues) (time.Duration, error) {
+	if source.SampleSync > 2 {
+		return 0, fmt.Errorf("simulator: invalid smpSynch")
 	}
 	hz := source.NominalFrequency
 	if hz == 0 {
@@ -100,7 +138,7 @@ func prepareSV(source SampledValues) (sv.Frame, sv.SubscriptionConfig, time.Dura
 	}
 	interval := time.Duration(float64(time.Second) * float64(source.Profile.ASDUCount) / rate)
 	if interval < time.Microsecond || interval > 24*time.Hour {
-		return frame, cfg, 0, fmt.Errorf("simulator: unsupported software sampling interval")
+		return 0, fmt.Errorf("simulator: unsupported software sampling interval")
 	}
-	return frame, cfg, interval, nil
+	return interval, nil
 }

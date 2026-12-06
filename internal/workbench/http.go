@@ -28,6 +28,7 @@ var webFiles embed.FS
 func (m *Manager) Handler() http.Handler {
 	mux := http.NewServeMux()
 	m.onlineRoutes(mux)
+	m.routableHTTP(mux)
 	mux.HandleFunc("GET /api/stations", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, m.Stations()) })
 	mux.HandleFunc("POST /api/models/{id}/station", func(w http.ResponseWriter, r *http.Request) {
 		v, err := m.StartStation(r.PathValue("id"))

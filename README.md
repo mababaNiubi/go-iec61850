@@ -58,12 +58,12 @@ The [SCL guide](docs/api/scl.md), [routable streams guide](docs/api/rsession.md)
 Add the SDK to an existing Go module:
 
 ```sh
-go get github.com/mababaNiubi/go-iec61850@v1.6.0
+go get github.com/mababaNiubi/go-iec61850@v1.7.0
 ```
 
 Import the public package you need, such as `github.com/mababaNiubi/go-iec61850/mms` or `ied`. See the [package guide](docs/api/README.md#packages).
 
-For IEDLab without a Go toolchain, download a Windows amd64 or Linux amd64 archive from [v1.6.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.6.0) and verify it against `SHA256SUMS.txt`. Each archive includes startup instructions and SCD models.
+For IEDLab without a Go toolchain, download a Windows amd64 or Linux amd64 archive from [v1.7.0](https://github.com/mababaNiubi/go-iec61850/releases/tag/v1.7.0) and verify it against `SHA256SUMS.txt`. Each archive includes startup instructions and SCD models.
 
 ## Quick start
 
@@ -148,6 +148,8 @@ go run ./cmd/iedlab serve -http 127.0.0.1:8080
 Open `http://127.0.0.1:8080`. Choose **Station sample → Start station** to run the sample IEDs on software GOOSE/SV buses. Import your own SCL to inspect models or configure a simulator. The frontend is embedded in the executable.
 
 [Workbench guide](docs/workbench.md) · [CLI reference](cmd/README.md) · [Complete station example](examples/scd/station/README.md)
+
+Use **Routable streams** in the current workbench source to configure authenticated UDP publishers and subscribers from SCL and inspect live data and receive diagnostics. [R-GOOSE and R-SV workbench example](examples/routable/workbench/README.md)
 
 ## Documentation and examples
 

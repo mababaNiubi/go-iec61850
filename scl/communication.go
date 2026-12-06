@@ -14,7 +14,7 @@ import (
 	"github.com/mababaNiubi/go-iec61850/mms"
 )
 
-func (d *IED) configureCommunication(ap accessPoint) error {
+func (d *IED) configureCommunication(ap accessPoint, options DeviceOptions) error {
 	var cap *connection
 	for i := range d.system.doc.Connections {
 		p := &d.system.doc.Connections[i]
@@ -56,10 +56,18 @@ func (d *IED) configureCommunication(ap accessPoint) error {
 				}
 				k := [2]string{ld.Inst, b.Name}
 				g, ok := routes[k]
-				if !ok {
+				var err error
+				routable := options.AllowRoutableStreams && (b.Protocol != nil && strings.TrimSpace(*b.Protocol) == "R-GOOSE" ||
+					b.Protocol == nil && !hasMACParameter(g.Address))
+				switch {
+				case routable:
+					err = d.addPDUStream(ld.Inst, b, g)
+				case !ok:
 					return fmt.Errorf("GSEControl %s/%s has no matching Communication/GSE", ld.Inst, b.Name)
+				default:
+					err = d.addStream(ld.Inst, b, g)
 				}
-				if err := d.addStream(ld.Inst, b, g); err != nil {
+				if err != nil {
 					return fmt.Errorf("GSEControl %s/%s: %w", ld.Inst, b.Name, err)
 				}
 				delete(routes, k)
@@ -81,7 +89,7 @@ func (d *IED) configureCommunication(ap accessPoint) error {
 			}
 		}
 	}
-	if err := d.addSVCBs(); err != nil {
+	if err := d.addSVCBs(options); err != nil {
 		return err
 	}
 	return d.loadSettingInitial()
@@ -124,6 +132,15 @@ func parameters(params []param) (map[string]string, error) {
 	}
 	return result, nil
 }
+
+func hasMACParameter(params []param) bool {
+	for _, p := range params {
+		if p.Type == "MAC-Address" {
+			return true
+		}
+	}
+	return false
+}
 func milliseconds(t *timing, fallback time.Duration) (time.Duration, error) {
 	if t == nil {
 		return fallback, nil
@@ -138,19 +155,12 @@ func milliseconds(t *timing, fallback time.Duration) (time.Duration, error) {
 	return time.Duration(n * float64(time.Millisecond)), nil
 }
 func (d *IED) addStream(ld string, b blockXML, g gse) error {
-	if !identifier(b.Name) || b.Type != "" && b.Type != "GOOSE" || b.Protocol != nil || b.Fixed || b.Security != "" && b.Security != "None" {
+	if b.Protocol != nil || b.Security != "" && b.Security != "None" {
 		return fmt.Errorf("requires ordinary Layer 2 GOOSE")
 	}
-	if b.Revision == 0 {
-		return fmt.Errorf("a positive confRev is required")
-	}
-	domain := d.domains[ld]
-	set, ok := d.sets[mms.DomainName(domain, "LLN0$"+b.Set)]
-	if !ok {
-		return fmt.Errorf("dataset %q not found in LLN0", b.Set)
-	}
-	if len(set.Variables) > goose.MaxDataSetEntries {
-		return fmt.Errorf("dataset exceeds the GOOSE entry limit")
+	stream, err := d.buildStream(ld, b, g)
+	if err != nil {
+		return err
 	}
 	p, err := parameters(g.Address)
 	if err != nil {
@@ -184,32 +194,82 @@ func (d *IED) addStream(ld string, b blockXML, g gse) error {
 			vlan.Priority = uint8(v)
 		}
 	}
-	minTime, err := milliseconds(g.Min, 4*time.Millisecond)
-	if err != nil {
-		return err
-	}
-	maxTime, err := milliseconds(g.Max, time.Second)
-	if err != nil {
-		return err
-	}
-	if minTime > maxTime {
-		return fmt.Errorf("MinTime exceeds MaxTime")
-	}
-	n := mms.DomainName(domain, "LLN0$GO$"+b.Name)
-	stream := &Stream{ied: d, name: n, set: set, minTime: minTime, maxTime: maxTime}
-	stream.frame = goose.Frame{Destination: [6]byte(mac), APPID: uint16(app), VLAN: vlan,
-		PDU: goose.PDU{GoCBRef: n.String(), DataSet: set.Name.String(), GoID: b.GoID, ConfRev: b.Revision}}
-	stream.enabled.Store(true)
-	for _, v := range set.Variables {
-		spec, err := mms.SelectedType(d.types[v.Name], v.Selection)
-		if err != nil {
-			return err
-		}
-		stream.types = append(stream.types, spec)
-	}
+	stream.frame.Destination, stream.frame.APPID, stream.frame.VLAN = [6]byte(mac), uint16(app), vlan
 	if _, err := stream.NewSubscriber(); err != nil {
 		return err
 	}
-	d.streams[n] = stream
-	return d.addGoCB(n, stream)
+	d.streams[stream.name] = stream
+	return d.addGoCB(stream.name, stream)
+}
+
+func (d *IED) addPDUStream(ld string, b blockXML, g gse) error {
+	if b.Security != "" && b.Security != "None" && b.Security != "Signature" {
+		return fmt.Errorf("R-GOOSE requires a supported signature-only profile")
+	}
+	stream, err := d.buildStream(ld, b, g)
+	if err != nil {
+		return err
+	}
+	params, err := parameters(g.Address)
+	if err != nil {
+		return err
+	}
+	if app, ok := params["APPID"]; ok {
+		id, err := strconv.ParseUint(app, 16, 16)
+		if err != nil {
+			return fmt.Errorf("invalid hexadecimal GOOSE APPID")
+		}
+		stream.frame.APPID = uint16(id)
+	}
+	if _, err := stream.NewPDUSubscriber(false); err != nil {
+		return err
+	}
+	if d.pduStreams == nil {
+		d.pduStreams = make(map[mms.ObjectName]*Stream)
+	}
+	d.pduStreams[stream.name] = stream
+	return nil
+}
+
+func (d *IED) buildStream(ld string, b blockXML, g gse) (*Stream, error) {
+	if !identifier(b.Name) || b.Type != "" && b.Type != "GOOSE" || b.Fixed {
+		return nil, fmt.Errorf("requires an ordinary BER GOOSE control block")
+	}
+	if b.Revision == 0 {
+		return nil, fmt.Errorf("a positive confRev is required")
+	}
+	domain := d.domains[ld]
+	n := mms.DomainName(domain, "LLN0$GO$"+b.Name)
+	if d.streams[n] != nil || d.pduStreams[n] != nil {
+		return nil, fmt.Errorf("duplicate GOOSE control block %s", n)
+	}
+	set, ok := d.sets[mms.DomainName(domain, "LLN0$"+b.Set)]
+	if !ok {
+		return nil, fmt.Errorf("dataset %q not found in LLN0", b.Set)
+	}
+	if len(set.Variables) > goose.MaxDataSetEntries {
+		return nil, fmt.Errorf("dataset exceeds the GOOSE entry limit")
+	}
+	minTime, err := milliseconds(g.Min, 4*time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
+	maxTime, err := milliseconds(g.Max, time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if minTime > maxTime {
+		return nil, fmt.Errorf("MinTime exceeds MaxTime")
+	}
+	stream := &Stream{ied: d, name: n, set: set, minTime: minTime, maxTime: maxTime}
+	stream.enabled.Store(true)
+	stream.frame.PDU = goose.PDU{GoCBRef: n.String(), DataSet: set.Name.String(), GoID: b.GoID, ConfRev: b.Revision}
+	for _, v := range set.Variables {
+		spec, err := mms.SelectedType(d.types[v.Name], v.Selection)
+		if err != nil {
+			return nil, err
+		}
+		stream.types = append(stream.types, spec)
+	}
+	return stream, nil
 }

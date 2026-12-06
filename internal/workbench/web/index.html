@@ -83,6 +83,9 @@
           <button class="tab" data-tab="goose" data-i18n="goose">
             Datasets & GOOSE
           </button>
+          <button class="tab" data-tab="routable" data-i18n="routable">
+            Routable streams
+          </button>
           <button class="tab" data-tab="client" data-i18n="client">
             MMS client
           </button>
@@ -175,6 +178,85 @@
         </section>
         <section id="goose-view" class="view hidden">
           <div id="stream-content" class="stream-content"></div>
+        </section>
+        <section id="routable-view" class="view hidden">
+          <div class="stream-content routable-content">
+            <section class="stream-card">
+              <h3 data-routable-text="configure">Configure a UDP route</h3>
+              <p id="routable-model" class="form-note"></p>
+              <form id="routable-form" autocomplete="off">
+                <fieldset id="routable-fields" class="routable-fields" disabled>
+                  <div>
+                    <label for="routable-stream" data-routable-text="stream">SCL stream</label>
+                    <select id="routable-stream" required></select>
+                  </div>
+                  <div>
+                    <label for="routable-role" data-routable-text="role">Role</label>
+                    <select id="routable-role">
+                      <option value="subscribe" data-routable-text="subscribe">Subscribe</option>
+                      <option value="publish" data-routable-text="publish">Publish</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="routable-delivery" data-routable-text="delivery">UDP delivery</label>
+                    <select id="routable-delivery">
+                      <option value="unicast" data-routable-text="unicast">Unicast</option>
+                      <option value="multicast" data-routable-text="multicast">IPv4 multicast</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="routable-address" id="routable-address-label">Listen address</label>
+                    <input id="routable-address" value="127.0.0.1:8103" required />
+                  </div>
+                  <div id="routable-peer-field">
+                    <label for="routable-peer" data-routable-text="peer">Publisher source IP or IP:port</label>
+                    <input id="routable-peer" value="127.0.0.1" required />
+                  </div>
+                  <div id="routable-bind-field" class="hidden">
+                    <label for="routable-bind" data-routable-text="bind">Publisher bind address (optional)</label>
+                    <input id="routable-bind" placeholder="127.0.0.1:0" />
+                  </div>
+                  <div id="routable-interface-field" class="hidden">
+                    <label for="routable-interface" data-routable-text="nic">Multicast interface</label>
+                    <select id="routable-interface"></select>
+                  </div>
+                  <div id="routable-ttl-field" class="hidden">
+                    <label for="routable-ttl">TTL</label>
+                    <input id="routable-ttl" type="number" min="1" max="255" value="1" />
+                  </div>
+                  <div>
+                    <label for="routable-appid">APPID</label>
+                    <input id="routable-appid" placeholder="0x1000" required />
+                  </div>
+                  <div>
+                    <label for="routable-key-id" data-routable-text="keyId">Key ID</label>
+                    <input id="routable-key-id" type="number" min="1" max="4294967295" value="1" required />
+                  </div>
+                  <div>
+                    <label for="routable-key" data-routable-text="key">HMAC key (hex)</label>
+                    <input id="routable-key" type="password" autocomplete="new-password" minlength="32" maxlength="128" pattern="[A-Fa-f0-9]{32,128}" required />
+                  </div>
+                  <div id="routable-frequency-field" class="hidden">
+                    <label for="routable-frequency" data-routable-text="frequency">Nominal SV frequency</label>
+                    <select id="routable-frequency">
+                      <option value="50">50 Hz</option>
+                      <option value="60">60 Hz</option>
+                    </select>
+                  </div>
+                  <div class="routable-actions">
+                    <label class="small-check">
+                      <input id="routable-simulation" type="checkbox" />
+                      <span id="routable-simulation-label">Accept simulation flag</span>
+                    </label>
+                    <button id="routable-start" type="submit" class="button primary" data-routable-text="start">Start route</button>
+                  </div>
+                </fieldset>
+              </form>
+            </section>
+            <h3 data-routable-text="active">UDP routes</h3>
+            <p id="routable-status" class="form-note" role="status"></p>
+            <div id="routable-routes" class="routable-routes"></div>
+          </div>
         </section>
         <section id="playback-view" class="view hidden">
           <div id="playback-content" class="stream-content"></div>

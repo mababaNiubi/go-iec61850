@@ -89,6 +89,18 @@ func (d *IED) Streams() []*Stream {
 	return out
 }
 
+// GOOSEPDUStreams returns GOOSE datasets usable over an application transport.
+// It includes Layer 2 model streams and routable-only control blocks compiled
+// with DeviceOptions.AllowRoutableStreams.
+func (d *IED) GOOSEPDUStreams() []*Stream {
+	streams := d.Streams()
+	for _, stream := range d.pduStreams {
+		streams = append(streams, stream)
+	}
+	sort.Slice(streams, func(i, j int) bool { return streams[i].name.String() < streams[j].name.String() })
+	return streams
+}
+
 // Stream resolves a GSEControl by logical-device instance and control-block name, returning an
 // error when absent.
 func (d *IED) Stream(ld, cb string) (*Stream, error) {
@@ -109,6 +121,16 @@ func (g *Stream) NewSubscriber() (*goose.Subscriber, error) {
 		c.VLANID = &f.VLAN.ID
 	}
 	return goose.NewSubscriber(c)
+}
+
+// NewPDUSubscriber validates the application's GOOSE control block, dataset and
+// declared types. The caller supplies authenticated, routed application PDUs.
+func (g *Stream) NewPDUSubscriber(allowSimulation bool) (*goose.Subscriber, error) {
+	pdu := g.frame.PDU
+	return goose.NewPDUSubscriber(goose.SubscriptionConfig{
+		GoCBRef: pdu.GoCBRef, DataSet: pdu.DataSet, GoID: pdu.GoID, ConfRev: pdu.ConfRev,
+		Types: g.types, AllowSimulation: allowSimulation, AllowRestartAfterTimeout: true,
+	})
 }
 
 // ErrPublicationOverflow means the transport fell behind 64 dataset transitions.
@@ -184,6 +206,23 @@ func (g *Stream) values(ctx context.Context) ([]mms.Value, error) {
 // failure. Local acquisitions wake the loop. Use the actual interface's source
 // MAC for a live link. The caller owns the link and closes it after Run exits.
 func (g *Stream) Run(ctx context.Context, link goose.FrameIO, source [6]byte) error {
+	return g.run(ctx, func(frame goose.Frame) (*goose.Publisher, error) {
+		frame.Source = source
+		return goose.NewPublisher(link, goose.PublisherConfig{Frame: frame, Types: g.types, MinTime: g.minTime, MaxTime: g.maxTime})
+	})
+}
+
+// RunPDUs publishes BER GOOSE APDUs over a caller-owned application transport.
+// It uses the same ordered acquisition feed, retransmission state as Run.
+func (g *Stream) RunPDUs(ctx context.Context, write func(context.Context, []byte) error) error {
+	return g.run(ctx, func(frame goose.Frame) (*goose.Publisher, error) {
+		return goose.NewPDUPublisher(write, goose.PDUPublisherConfig{
+			PDU: frame.PDU, Types: g.types, MinTime: g.minTime, MaxTime: g.maxTime,
+		})
+	})
+}
+
+func (g *Stream) run(ctx context.Context, makePublisher func(goose.Frame) (*goose.Publisher, error)) error {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	f, values, err := g.attach(runCtx, cancel)
@@ -192,9 +231,8 @@ func (g *Stream) Run(ctx context.Context, link goose.FrameIO, source [6]byte) er
 	}
 	defer f.detach()
 	frame := g.frame.Clone()
-	frame.Source = source
 	frame.PDU.Values = values
-	pub, err := goose.NewPublisher(link, goose.PublisherConfig{Frame: frame, Types: g.types, MinTime: g.minTime, MaxTime: g.maxTime})
+	pub, err := makePublisher(frame)
 	if err != nil {
 		return err
 	}

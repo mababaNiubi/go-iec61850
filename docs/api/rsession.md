@@ -19,6 +19,8 @@ R-SV spdu=0 svID=BayMU smpCnt=1 current=1260 mA quality=0x0
 
 The example opens loopback UDP sockets and generates a fresh key for each stream. The publisher and monitor can also run in different processes. Use the same APPID, key ID and secret on both ends, along with the engineered dataset or SV layout. [Annotated runnable code](../../examples/routable/main.go)
 
+To bind SCL directly from the current source, use `system.DeviceWithOptions(ied, ap, scl.DeviceOptions{AllowRoutableStreams: true})`. Read the resulting device's `GOOSEPDUStreams()` and `SVPDUProfiles()`. A GOOSE stream's `RunPDUs(ctx, sender.SendAPDU)` publishes changes from the modeled dataset. For SV, create a source with `simulator.ModelSVSource(model, profile)`, then call `simulator.RunSampledValuesPDUs(ctx, source, sender.SendSV)`. The workbench uses this model binding. [IEDLab example](../../examples/routable/workbench/README.md)
+
 ## Configure the UDP route
 
 | API | Configuration and ownership |

@@ -37,6 +37,22 @@ go run ./cmd/iedlab serve -file path/to/model.scd
 
 点名、声明类型、静态数据集和 GSE 地址由现有 `scl` 包解析。文件错误及超出支持范围的配置会直接显示原因。纯客户端 AP 可查看它声明的 GOOSE 输入。
 
+## R-GOOSE 与 R-SV
+
+导入 SCL，选择声明数据流的 IED/AP，打开 **可路由流**。SCL 提供数据集布局、流标识、配置版本和建议 APPID，支持普通控制块和显式声明 `R-GOOSE`、`R-SV` Protocol 的控制块。UDP 地址、实际 APPID 和 HMAC 密钥通过表单填写。发布端采集模型现值，编辑测点或运行数值模拟都会更新 UDP 流。订阅端验证来源和 HMAC 后显示解码数据、会话序号、采样计数与拒绝统计。[单播与组播示例](../examples/routable/workbench/README.zh-CN.md)
+
+| HTTP 请求 | 用途 |
+|---|---|
+| `GET /api/devices/{id}/routable-streams` | 查找所选设备的数据流引用、数据集、confRev 和建议 APPID |
+| `GET /api/routable/interfaces` | 列出可用于 IPv4 组播的网卡和地址 |
+| `POST /api/devices/{id}/routable-routes` | 传入 `stream`、`role`、`delivery`、`address`、数字 `appid`、`keyId` 和 `keyHex` 启动一条发布或订阅路由 |
+| `GET /api/routable/routes` | 查询端点状态、最新数据、计数及最近拒绝原因 |
+| `DELETE /api/routable/routes/{id}` | 停止路由并释放 UDP 套接字 |
+
+订阅时 `role` 填 `subscribe`，`peer` 填发布端源 IP 或 IP:端口。发布时 `role` 填 `publish`，可用 `bind` 固定本地 IP 或源端口。组播使用 `delivery: "multicast"`，在 `address` 输入 IPv4 组地址和端口，指定 `interface`。发布端 `ttl` 默认为 1。`simulation` 用于添加或接纳仿真报文标志。按周期采样的 SV 可用 `nominalFrequency` 选择 50 或 60 Hz。密钥只在创建时传给运行端点，状态接口只返回密钥 ID。
+
+会话采用版本 2 和 HMAC-SHA-256-128。工作台进程内重新打开路由时保留序号检查点和接收防重放窗口。[R-session API](api/rsession.zh-CN.md)
+
 ## 只用命令行运行
 
 ```sh

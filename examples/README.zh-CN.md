@@ -20,6 +20,7 @@
 | 更新测量值，发送两个连续采样 | [SV](sv/publish-subscribe/main.go) | `go run ./examples/sv/publish-subscribe` |
 | 按偏移组织整数、浮点、Quality和UTC | [SV布局](sv/data-layout/main.go) | `go run ./examples/sv/data-layout` |
 | 用经过认证的 UDP 流接收断路器状态和电流采样 | [R-GOOSE/R-SV](routable/main.go) | `go run ./examples/routable` |
+| 导入 SCL，在 IEDLab 配置 UDP 路由并查看认证与收发数据 | [可路由工作台](routable/workbench/README.zh-CN.md) | `go run ./cmd/iedlab serve -file examples/routable/workbench/routable-lab.scd` |
 
 MMS前四个示例默认自动创建回环服务，结束时关闭。加`-address 127.0.0.1:8102`可使用先启动的`go run ./cmd/iedlab protocol mms-server`；示例依赖该服务提供的sample变量。报告示例包含本机两端。
 
